@@ -16,12 +16,14 @@ Kullanim:
     durum = oturum.adim(time.monotonic(), karsilastir(canli, profil, t))
     sunucu.durum_guncelle(**durum)   # noktalar alani cagirana aittir
 
-Mesaj METNI burada uretilmez (T5): hata_mesaji ve bitis_mesaji disaridan verilir;
-varsayilanlar yalnizca akisi gormek icin geciciydir.
+Mesaj metinleri mesaj_uret.py'den gelir (T5); hata_mesaji / bitis_mesaji ile
+degistirilebilir.
 """
 import csv
 import os
 from datetime import datetime
+
+from mesaj_uret import bitis_mesaji_uret, hata_mesaji_uret
 
 HAZIRLIK = "hazirlik"
 KADRAJ = "kadraj_kontrolu"
@@ -42,21 +44,6 @@ KADRAJ_MESAJI = "Kadraja gir"
 CSV_SUTUNLARI = ["tarih", "kod", "poz", "sure_sn", "puan", "hata_sayisi", "sonuc", "iptal_edilen"]
 
 
-def varsayilan_hata_mesaji(hata):
-    """GECICI: gercek Turkce mesajlar T5'te uretilecek."""
-    yon = "azalt" if hata["yon"] == "azalt" else "artır"
-    return f"{hata['eklem']}: açıyı {yon}"
-
-
-def varsayilan_bitis_mesaji(kayit):
-    """GECICI: gercek mesaj T5'te."""
-    if kayit["sonuc"] == "tamamlandi":
-        return f"Tamam! Puan: {kayit['puan']}"
-    if kayit["sonuc"] == "atlandi":
-        return "Poz atlandı"
-    return f"Poz bitti. Puan: {kayit['puan']}"
-
-
 def puan_hesapla(dogru_sn, aktif_sn):
     """0-100. DOGRU DURUSTA gecen sure / degerlendirilen sure.
 
@@ -70,8 +57,8 @@ def puan_hesapla(dogru_sn, aktif_sn):
 
 
 class PozOturumu:
-    def __init__(self, profil, kayit_yolu=None, kod="", hata_mesaji=varsayilan_hata_mesaji,
-                 kadraj_mesaji=KADRAJ_MESAJI, bitis_mesaji=varsayilan_bitis_mesaji,
+    def __init__(self, profil, kayit_yolu=None, kod="", hata_mesaji=hata_mesaji_uret,
+                 kadraj_mesaji=KADRAJ_MESAJI, bitis_mesaji=bitis_mesaji_uret,
                  tutus_hedef_sn=TUTUS_HEDEF_SN, mesaj_suresi_sn=MESAJ_SURESI_SN,
                  isinma_sn=ISINMA_SN, karar_bekleme_sn=KARAR_BEKLEME_SN, tarih_fn=None):
         self.profil = profil

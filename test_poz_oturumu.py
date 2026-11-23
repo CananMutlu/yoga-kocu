@@ -35,8 +35,20 @@ def hata(eklem, fark):
 UC_HATA = [hata("sag_diz", 40), hata("sol_diz", 25), hata("govde_dikligi", 18)]
 
 
+def _test_hata_mesaji(hata):
+    """Testlerde mesaj metni degil, hangi hatanin soylendigi sinanir."""
+    return f"{hata['eklem']}: {hata['yon']}"
+
+
+def _test_bitis_mesaji(kayit):
+    if kayit["sonuc"] == "atlandi":
+        return "Poz atlandı"
+    return f"Poz bitti ({kayit['sonuc']}). Puan: {kayit['puan']}"
+
+
 def yeni(profil=PROFIL, **ayar):
     varsayilan = dict(isinma_sn=0, karar_bekleme_sn=0, tutus_hedef_sn=5, mesaj_suresi_sn=3,
+                      hata_mesaji=_test_hata_mesaji, bitis_mesaji=_test_bitis_mesaji,
                       tarih_fn=lambda: "2026-01-01T10:00:00")
     varsayilan.update(ayar)
     return PozOturumu(profil, **varsayilan)

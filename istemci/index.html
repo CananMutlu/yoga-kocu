@@ -9,6 +9,7 @@
   - Egitim videosunu sunucudan (GET /video) alip oynatir; oynat/duraklat ve sarma desteklenir.
   - Yarim saniyede bir videonun oynatma anini gonderir ve son durumu ister (GET /durum?t=34.5).
   - Gelen mesaji su an sadece basit bir seritte gosterir; asil gozluk arayuzu SCRUM-21'de yapilacak.
+  - Gelen mesaji tarayicinin Turkce konusma sentezi ile sesli okur (IG-11, SCRUM-15 / T5).
   Arka plan siyah: XREAL gozlukte siyah alan saydam gorunur, etraf gorulur.
 -->
 <style>
@@ -39,6 +40,11 @@
            margin-right: 6px; vertical-align: middle; }
   .nokta.bagli { background: var(--iyi); }
   #bilgi { color: var(--soluk); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #sesBilgi { color: var(--kotu); white-space: nowrap; }
+  /* Ses tanisi: yalniz adres ?tani=1 ile acilir, gozluk arayuzunu kalabaliklastirmaz */
+  #taniPanel { position: absolute; left: 8px; right: 8px; top: 8px; bottom: 56px; margin: 0; padding: 12px;
+               background: rgba(0, 0, 0, .92); color: #ddd; font: .8rem/1.4 monospace; overflow: auto;
+               white-space: pre-wrap; display: none; z-index: 5; }
 </style>
 </head>
 <body>
@@ -47,12 +53,17 @@
 
   <div id="mesajSerit"><span id="mesaj"></span><span class="sira" id="sira"></span></div>
 
+  <pre id="taniPanel"></pre>
+
   <div id="baslat"><button id="baslatDugme">Başlat</button></div>
 
   <div id="cubuk">
     <button id="oynatDugme">▶ Oynat</button>
     <input id="zamanCubugu" type="range" min="0" max="0" step="0.1" value="0" aria-label="Videoda konum">
     <span id="zaman">0:00 / 0:00</span>
+    <button id="sesDugme">🔊 Ses</button>
+    <button id="taniDugme" style="display:none">🔧 Ses tanısı</button>
+    <span id="sesBilgi"></span>
     <span id="bilgi"><span class="nokta" id="baglantiNokta"></span><span id="baglanti">bağlanıyor…</span></span>
   </div>
 </div>
@@ -77,6 +88,7 @@ function sureYaz(sn) {
 // --- Oynatma (IG-18) ---
 document.getElementById("baslatDugme").addEventListener("click", async () => {
   document.getElementById("baslat").style.display = "none";
+  sesiHazirla(); // ses de ancak kullanici dokunusuyla acilabilir
   try { await video.play(); } catch (e) { console.warn("Oynatma baslatilamadi:", e); }
 });
 
@@ -92,6 +104,119 @@ video.addEventListener("timeupdate", () => {
 zamanCubugu.addEventListener("input",  () => { surukleniyor = true; });
 zamanCubugu.addEventListener("change", () => { video.currentTime = Number(zamanCubugu.value); surukleniyor = false; });
 
+// --- Sesli geri bildirim (IG-11, SCRUM-15) ---
+const SES_TEKRAR_MS = 6000; // ayni mesaj ekranda kaldikca bu surede bir yeniden okunur
+const sesDugme = document.getElementById("sesDugme");
+let sesAcik = true;
+let sonOkunan = "";
+let sonOkumaZamani = 0;
+
+function turkceSes() {
+  if (!("speechSynthesis" in window)) return null;
+  return speechSynthesis.getVoices().find(
+    (v) => v.lang && v.lang.toLowerCase().replace("_", "-").startsWith("tr")) || null;
+}
+
+function sesBilgisiGuncelle() {
+  // Cihazda Turkce ses yoksa kullanici bunu gorebilsin (Beam Pro'da denenmeli)
+  const bilgi = document.getElementById("sesBilgi");
+  if (!("speechSynthesis" in window)) bilgi.textContent = "ses desteklenmiyor";
+  else bilgi.textContent = turkceSes() ? "" : "Türkçe ses yok";
+}
+
+function sesiHazirla() {
+  if (!("speechSynthesis" in window)) { sesBilgisiGuncelle(); return; }
+  speechSynthesis.getVoices();
+  speechSynthesis.speak(new SpeechSynthesisUtterance("")); // sesi kullanici dokunusuyla ac
+  sesBilgisiGuncelle();
+}
+if ("speechSynthesis" in window) speechSynthesis.addEventListener("voiceschanged", sesBilgisiGuncelle);
+
+sesDugme.addEventListener("click", () => {
+  sesAcik = !sesAcik;
+  sesDugme.textContent = sesAcik ? "🔊 Ses" : "🔇 Sessiz";
+  if (!sesAcik && "speechSynthesis" in window) speechSynthesis.cancel();
+});
+
+function sesliOku(metin) {
+  if (!metin) { sonOkunan = ""; return; } // mesaj kalkti: ayni mesaj sonra yine okunabilsin
+  if (!sesAcik || !("speechSynthesis" in window)) return;
+  const simdi = performance.now();
+  if (metin === sonOkunan && simdi - sonOkumaZamani < SES_TEKRAR_MS) return; // ayni mesaj, tekrar etme
+  sonOkunan = metin;
+  sonOkumaZamani = simdi;
+  speechSynthesis.cancel(); // eski okuma bitmeden yenisi baslarsa ust uste binmesin
+  const konusma = new SpeechSynthesisUtterance(metin);
+  konusma.lang = "tr-TR";
+  const ses = turkceSes();
+  if (ses) konusma.voice = ses;
+  speechSynthesis.speak(konusma);
+}
+
+// --- Ses tanisi (yalniz ?tani=1): cihazdaki sesi ve mesaj okuma surelerini olcer ---
+const MESAJ_SURESI_SN = 3.0; // poz_oturumu.py'deki MESAJ_SURESI_SN ile ayni: mesaj ekranda bu kadar kalir
+const TANI_CUMLELERI = [ // en uzun mesajlar dahil mesaj_uret.py ornekleri
+  "Sağ dizini biraz daha bük", "Sol dirseğini daha fazla düzelt", "Sağ kolunu biraz daha kaldır",
+  "Sol kalçandan daha fazla eğil", "Sağ kalçanı biraz daha aç", "Gövdeni biraz daha dikleştir",
+  "Kadraja gir", "Harika! Puan: 95", "İyi deneme! Puan: 40",
+];
+
+function okumaSuresiOlc(metin) { // saniye; -1 = hata, -2 = ses cikmadi / zaman asimi
+  return new Promise((bitti) => {
+    const k = new SpeechSynthesisUtterance(metin);
+    k.lang = "tr-TR";
+    const ses = turkceSes();
+    if (ses) k.voice = ses;
+    let t0 = null, sonuc = false;
+    const bitir = (v) => { if (!sonuc) { sonuc = true; bitti(v); } };
+    k.onstart = () => { t0 = performance.now(); };
+    k.onend = () => bitir(t0 === null ? -2 : (performance.now() - t0) / 1000);
+    k.onerror = () => bitir(-1);
+    setTimeout(() => bitir(-2), 8000);
+    speechSynthesis.cancel();
+    speechSynthesis.speak(k);
+  });
+}
+
+async function sesTanisiCalistir() {
+  const panel = document.getElementById("taniPanel");
+  panel.style.display = "block";
+  const satir = [];
+  const goster = () => { panel.textContent = satir.join("\n"); };
+  if (!("speechSynthesis" in window)) { satir.push("Bu tarayici konusma sentezini desteklemiyor."); goster(); return; }
+  const sesler = speechSynthesis.getVoices();
+  const trSesler = sesler.filter((v) => v.lang && v.lang.toLowerCase().replace("_", "-").startsWith("tr"));
+  const secilen = turkceSes();
+  satir.push("SES TANISI  (ekran goruntusunu paylasin)", "");
+  satir.push("Tarayici : " + navigator.userAgent);
+  satir.push("Toplam ses: " + sesler.length + "   Turkce ses: " + trSesler.length);
+  satir.push("Turkce sesler: " + (trSesler.map((v) => v.name + " [" + v.lang + (v.localService ? ", yerel" : ", ag") + "]").join("; ") || "YOK"));
+  satir.push("Kullanilacak ses: " + (secilen ? secilen.name + " [" + secilen.lang + "]" : "secilemedi (varsayilan)"));
+  satir.push("", "Her cumle okunuyor, sure olculuyor (ekranda " + MESAJ_SURESI_SN + " sn kalir):", "");
+  goster();
+  let uzun = 0, sessiz = 0;
+  for (const c of TANI_CUMLELERI) {
+    const s = await okumaSuresiOlc(c);
+    let durum;
+    if (s === -1) { durum = "HATA"; sessiz++; }
+    else if (s === -2) { durum = "SES CIKMADI"; sessiz++; }
+    else if (s > MESAJ_SURESI_SN) { durum = "UZUN (" + s.toFixed(1) + " sn)"; uzun++; }
+    else durum = "ok (" + s.toFixed(1) + " sn)";
+    satir.push(durum.padEnd(18) + c);
+    goster();
+  }
+  satir.push("", "OZET: " + uzun + " cumle " + MESAJ_SURESI_SN + " sn'den uzun, " + sessiz + " cumlede ses cikmadi.");
+  satir.push("Kapatmak icin panele dokunun.");
+  goster();
+}
+
+if (new URLSearchParams(location.search).has("tani")) {
+  const taniDugme = document.getElementById("taniDugme");
+  taniDugme.style.display = "";
+  taniDugme.addEventListener("click", sesTanisiCalistir);
+  document.getElementById("taniPanel").addEventListener("click", (e) => { e.currentTarget.style.display = "none"; });
+}
+
 // --- Oynatma anini gonderme ve durum alma (IG-19, AG-03) ---
 function baglantiGoster(bagli, metin) {
   document.getElementById("baglantiNokta").classList.toggle("bagli", bagli);
@@ -99,6 +224,7 @@ function baglantiGoster(bagli, metin) {
 }
 
 function durumGoster(d) {
+  sesliOku(d.mesaj);
   const serit = document.getElementById("mesajSerit");
   if (d.mesaj) {
     document.getElementById("mesaj").textContent = d.mesaj;
