@@ -45,6 +45,19 @@
   #taniPanel { position: absolute; left: 8px; right: 8px; top: 8px; bottom: 56px; margin: 0; padding: 12px;
                background: rgba(0, 0, 0, .92); color: #ddd; font: .8rem/1.4 monospace; overflow: auto;
                white-space: pre-wrap; display: none; z-index: 5; }
+
+  /* Gozluk geri bildirim arayuzu (T11, rapor Sekil 6): mesaj ustte, iskelet koseden, poz/tutus altta.
+     Acilarin sayisi gozlukte gosterilmez (AG-02); yalniz bilgisayar panelinde. */
+  #mesajSerit.duzeltme { background: rgba(170, 25, 25, .82); }
+  #mesajSerit.tutus { background: rgba(20, 110, 40, .82); }
+  #mesajSerit.bitis { background: rgba(20, 90, 140, .85); }
+  #mesajSerit.kadraj_kontrolu { background: rgba(190, 100, 0, .85); }
+  #iskelet { position: absolute; right: 12px; bottom: 64px; width: 22%; max-width: 220px; aspect-ratio: 3 / 4;
+             background: rgba(0, 0, 0, .45); border-radius: 10px; display: none; }
+  #altBilgi { position: absolute; left: 12px; bottom: 64px; padding: 6px 12px; border-radius: 8px;
+              background: var(--serit); font-size: 1.05rem; display: none; font-variant-numeric: tabular-nums; }
+  #baglantiUyari { position: absolute; top: 0; left: 0; right: 0; padding: 12px; z-index: 4;
+                   background: rgba(200, 90, 0, .94); text-align: center; font-size: 1.3rem; display: none; }
 </style>
 </head>
 <body>
@@ -52,6 +65,10 @@
   <video id="video" src="/video" preload="auto" playsinline></video>
 
   <div id="mesajSerit"><span id="mesaj"></span><span class="sira" id="sira"></span></div>
+
+  <div id="baglantiUyari">Bağlantı koptu, yeniden bağlanılıyor…</div>
+  <canvas id="iskelet"></canvas>
+  <div id="altBilgi"></div>
 
   <pre id="taniPanel"></pre>
 
@@ -223,15 +240,106 @@ function baglantiGoster(bagli, metin) {
   document.getElementById("baglanti").textContent = metin;
 }
 
+// --- Gozluk arayuzu: kose iskeleti, poz ve tutus bilgisi (T11) ---
+// MediaPipe nokta numaralari: 0 burun, 11/12 omuz, 13/14 dirsek, 15/16 bilek, 23/24 kalca, 25/26 diz, 27/28 ayak bilegi
+const IS_BAGLANTILARI = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[27,31],[24,26],[26,28],[28,32]];
+const GOVDE_BAGLANTILARI = [[11,12],[11,23],[12,24],[23,24]];
+const EKLEM_NOKTASI = { sol_omuz: 11, sag_omuz: 12, sol_dirsek: 13, sag_dirsek: 14,
+                        sol_kalca: 23, sag_kalca: 24, sol_diz: 25, sag_diz: 26 };
+const GORUNURLUK_ESIGI = 0.5;
+
+function iskeletCiz(noktalar, hataliEklemler, deneme = 0) {
+  const tuval = document.getElementById("iskelet");
+  if (!noktalar || noktalar.length < 33) { tuval.style.display = "none"; return; }
+  tuval.style.display = "block";
+  const olcu = tuval.getBoundingClientRect();
+  if ((olcu.width < 10 || olcu.height < 10) && deneme < 5) {   // kutu henuz yerlesmedi: bir sonraki karede dene
+    requestAnimationFrame(() => iskeletCiz(noktalar, hataliEklemler, deneme + 1));
+    return;
+  }
+  const oran = window.devicePixelRatio || 1;
+  tuval.width = Math.max(1, Math.round(olcu.width * oran));
+  tuval.height = Math.max(1, Math.round(olcu.height * oran));
+  const c = tuval.getContext("2d");
+  c.scale(oran, oran);
+
+  // Ayna gibi gorunsun: x ters cevrilir. Gorunmeyen noktalar cizilmez.
+  const gorunur = (i) => noktalar[i][3] >= GORUNURLUK_ESIGI;
+  const nokta = (i) => [1 - noktalar[i][0], noktalar[i][1]];
+  const indeksler = [0, ...Array.from({ length: 22 }, (_, k) => k + 11)].filter(gorunur);
+  if (indeksler.length < 2) return;
+  const xs = indeksler.map((i) => nokta(i)[0]), ys = indeksler.map((i) => nokta(i)[1]);
+  const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const kenar = 14;
+  const olcek = Math.min((olcu.width - 2 * kenar) / ((maxX - minX) || 1), (olcu.height - 2 * kenar) / ((maxY - minY) || 1));
+  const ox = (olcu.width - (maxX - minX) * olcek) / 2, oy = (olcu.height - (maxY - minY) * olcek) / 2;
+  const koordinat = (i) => { const [x, y] = nokta(i); return [ox + (x - minX) * olcek, oy + (y - minY) * olcek]; };
+
+  const hataliNokta = new Set(hataliEklemler.map((e) => EKLEM_NOKTASI[e]).filter((n) => n !== undefined));
+  const govdeHatali = hataliEklemler.includes("govde_dikligi");
+  const kirmizi = (a, b) => hataliNokta.has(a) || hataliNokta.has(b) ||
+    (govdeHatali && GOVDE_BAGLANTILARI.some(([p, q]) => (p === a && q === b) || (p === b && q === a)));
+
+  c.lineCap = "round";
+  for (const [a, b] of IS_BAGLANTILARI) {
+    if (!gorunur(a) || !gorunur(b)) continue;
+    const [x1, y1] = koordinat(a), [x2, y2] = koordinat(b);
+    c.strokeStyle = kirmizi(a, b) ? "#ff3b3b" : "#e8e8e8";
+    c.lineWidth = kirmizi(a, b) ? 4 : 2.5;
+    c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
+  }
+  for (const i of hataliNokta) {           // hatali eklemler: belirgin kirmizi nokta
+    if (!gorunur(i)) continue;
+    const [x, y] = koordinat(i);
+    c.fillStyle = "#ff3b3b"; c.beginPath(); c.arc(x, y, 5.5, 0, Math.PI * 2); c.fill();
+  }
+  if (gorunur(0)) {                         // bas: burun etrafinda kucuk daire
+    const [x, y] = koordinat(0);
+    c.strokeStyle = "#e8e8e8"; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 6, 0, Math.PI * 2); c.stroke();
+  }
+}
+
+function altBilgiGoster(d) {
+  const kutu = document.getElementById("altBilgi");
+  if (!d.poz) { kutu.style.display = "none"; return; }
+  const no = d.poz.split("#").pop();
+  kutu.textContent = "Poz " + no + " · Tutuş " + d.tutus_sn.toFixed(1) + "/" + d.hedef_sn.toFixed(1) + " sn · Puan " + d.puan;
+  kutu.style.display = "block";
+}
+
 function durumGoster(d) {
   sesliOku(d.mesaj);
   const serit = document.getElementById("mesajSerit");
+  serit.className = d.durum;                     // duruma gore renk (duzeltme, tutus, bitis, kadraj)
   if (d.mesaj) {
     document.getElementById("mesaj").textContent = d.mesaj;
     document.getElementById("sira").textContent = d.toplam_hata > 0 ? d.sira + "/" + d.toplam_hata : "";
     serit.style.display = "block";
   } else {
     serit.style.display = "none";
+  }
+  altBilgiGoster(d);
+  iskeletCiz(d.noktalar, d.hatali_eklemler || []);
+}
+
+// --- Baglanti kopmasi (IG-12): kullaniciyi uyar, gelince otomatik devam ---
+const KOPMA_ESIGI = 3;       // art arda bu kadar istek basarisiz olursa "koptu" sayilir (~2-5 sn)
+let ardArdaHata = 0;
+let baglantiKoptu = false;
+
+function baglantiDurumunuIsle(basarili) {
+  const uyari = document.getElementById("baglantiUyari");
+  if (basarili) {
+    ardArdaHata = 0;
+    if (baglantiKoptu) {
+      baglantiKoptu = false;
+      uyari.style.display = "none";
+      sesliOku("Bağlantı yeniden kuruldu");
+    }
+  } else if (++ardArdaHata >= KOPMA_ESIGI && !baglantiKoptu) {
+    baglantiKoptu = true;
+    uyari.style.display = "block";
+    sesliOku("Bağlantı koptu");
   }
 }
 
@@ -243,15 +351,19 @@ async function durumSor() {
   const zamanlayici = setTimeout(() => iptal.abort(), ZAMAN_ASIMI_MS);
   const baslangic = performance.now();
   try {
-    const yanit = await fetch("/durum?t=" + t, { cache: "no-store", signal: iptal.signal });
+    // oynuyor=1/0: video oynuyor mu (sunucu t + gecen sure tahminini yalniz oynarken yapar)
+    const oynuyor = video.paused ? 0 : 1;
+    const yanit = await fetch("/durum?t=" + t + "&oynuyor=" + oynuyor, { cache: "no-store", signal: iptal.signal });
     if (!yanit.ok) throw new Error("HTTP " + yanit.status);
     const d = await yanit.json();
     const gecikme = Math.round(performance.now() - baslangic);
     durumGoster(d);
     baglantiGoster(true, "t=" + t + " gönderildi · " + gecikme + " ms");
+    baglantiDurumunuIsle(true);
     window.sonDurum = d; // gelistirme icin: tarayici konsolundan bakilabilir
   } catch (e) {
     baglantiGoster(false, "bağlantı yok");
+    baglantiDurumunuIsle(false);
   } finally {
     clearTimeout(zamanlayici);
     istekSuruyor = false;
