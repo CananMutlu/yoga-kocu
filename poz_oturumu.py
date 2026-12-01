@@ -36,7 +36,9 @@ BITIS = "bitis"
 TUTUS_HEDEF_SN = 5.0       # FT-06: "dogru durus 5 sn korunur"
 MESAJ_SURESI_SN = 3.0      # bir hata mesajinin ekranda kalma suresi (AG-02: 2 sn'de okunabilir)
 ISINMA_SN = 2.0            # yeni pozun ilk saniyeleri: hata verilmez (FT-14: 2 sn geriden izleme)
-KARAR_BEKLEME_SN = 0.5     # durum degisimi bu kadar surmeden uygulanmaz (titremeyi onler)
+KARAR_BEKLEME_SN = 0.25    # durum degisimi bu kadar surmeden uygulanmaz (titremeyi onler).
+#                            0.5 idi; gecikme olcumu (E1) PT-02'yi (<=1 sn) tutturmak icin dusurulmesini onerdi.
+#                            Gercek kamerada cok yanip sonerse yukselt.
 BITIS_GOSTERIM_SN = 4.0    # bitis mesaji ekranda bu kadar kalir
 MAX_ADIM_SN = 1.0          # iki kare arasi bundan uzunsa (takilma) fazlasi sayilmaz
 

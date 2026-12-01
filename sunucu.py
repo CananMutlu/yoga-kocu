@@ -83,6 +83,16 @@ def oynatma_ani():
     return t, time.monotonic() - alinma
 
 
+OLCUM_CSV_YOLU = os.path.join(PROJE_KLASORU, "cikti", "gecikme_istemci.csv")  # E1
+_olcum = {}   # kocu'nun son kare zamanlari (E1); yalniz /durum?olc=1 ile disari verilir
+
+
+def olcum_guncelle(**alanlar):
+    """kocu, son karenin zaman damgalarini (epoch ms) ve surelerini buraya yazar (E1)."""
+    with _kilit:
+        _olcum.update(alanlar)
+
+
 def oynatma_durumu():
     """oynatma_ani() + videonun oynayip oynamadigi (T9). (t, yas, oynuyor) dondurur.
 
@@ -137,7 +147,35 @@ def durum():
 
     with _kilit:
         yanit = copy.deepcopy(_durum)
+        olcum = dict(_olcum)
+    if request.args.get("olc") == "1":   # gecikme olcumu (E1): yalniz istenince; rapor alanlari degismez
+        yanit["olcum"] = {**olcum, "sunucu_zamani_ms": time.time() * 1000}
     return jsonify(yanit)
+
+
+_OLCUM_ALANLARI = ["zaman_ms", "toplam_ms", "kocu_ms", "bekleme_ms", "ag_ms", "cizim_ms", "rtt_ms"]
+
+
+@app.post("/olcum")
+def olcum_kaydet():
+    """Tarayicinin gecikme olcumlerini CSV'ye ekler (E1). Yalniz sayilar kabul edilir."""
+    veri = request.get_json(silent=True)
+    if not isinstance(veri, list) or not 0 < len(veri) <= 1000:
+        return jsonify(hata="1-1000 satirlik bir liste bekleniyor"), 400
+    satirlar = []
+    for s in veri:
+        try:
+            satirlar.append([float(s[a]) for a in _OLCUM_ALANLARI])
+        except (KeyError, TypeError, ValueError):
+            return jsonify(hata="her satir su sayisal alanlari icermeli: " + ", ".join(_OLCUM_ALANLARI)), 400
+    os.makedirs(os.path.dirname(OLCUM_CSV_YOLU), exist_ok=True)
+    yeni = not os.path.isfile(OLCUM_CSV_YOLU)
+    with open(OLCUM_CSV_YOLU, "a", encoding="utf-8", newline="") as f:
+        if yeni:
+            f.write(",".join(_OLCUM_ALANLARI) + "\n")
+        for s in satirlar:
+            f.write(",".join(f"{v:.1f}" for v in s) + "\n")
+    return jsonify(yazildi=len(satirlar))
 
 
 def yerel_ip():

@@ -35,6 +35,7 @@ import sunucu
 from acilar import AciYumusatici, hesapla_acilar
 from anahtar_poz import profil_olustur
 from canli_deneme import EKLEM_NOKTASI, OTURUM_RENK, ascii_yap, satirlari_yaz
+from gecikme import istatistik
 from hatalar import ReferansHatasi
 from karsilastirma import anahtar_poz_bul, karsilastir, profil_oku
 from poz_oturumu import PozOturumu
@@ -191,6 +192,7 @@ def main():
     )
 
     baslangic = time.perf_counter()
+    kocu_sureleri = []   # E1: kare basina isleme suresi (ms), cikista ozetlenir
     kare_no = 0
     fps = 0.0
     son_fps_zamani = baslangic
@@ -214,6 +216,8 @@ def main():
             okundu, kare = kamera.read()
             if not okundu:
                 break
+            kare_zamani_ms = time.time() * 1000      # E1: bu karenin "kamera ani" (yaklasik)
+            islem_basi = time.perf_counter()
 
             yuk, gen = kare.shape[:2]
             if gen > ISLEME_GENISLIGI:
@@ -250,6 +254,12 @@ def main():
 
             durum = oturum.adim(simdi, karsilastirma)
             sunucu.durum_guncelle(**durum, noktalar=noktalar)
+
+            # E1: bu durumun hangi kare/anda uretildigini sunucuya bildir (/durum?olc=1 ile okunur)
+            yazildi_ms = time.time() * 1000
+            kocu_ms = (time.perf_counter() - islem_basi) * 1000
+            sunucu.olcum_guncelle(kare_zamani_ms=kare_zamani_ms, yazildi_ms=yazildi_ms, kocu_ms=kocu_ms)
+            kocu_sureleri.append(kocu_ms)
 
             if s.pencere_yok:
                 if simdi - son_yazdirma >= 1.0:
@@ -303,6 +313,10 @@ def main():
 
     kamera.release()
     cv2.destroyAllWindows()
+    if kocu_sureleri:   # E1: islemin kendi payi (iskelet + karsilastirma + oturum + yazma)
+        ist = istatistik(kocu_sureleri)
+        print(f"\nKare basina isleme suresi: ort {ist['ort']:.0f} ms, %95 {ist['p95']:.0f} ms, "
+              f"en kotu {ist['maks']:.0f} ms ({ist['n']} kare)")
 
 
 if __name__ == "__main__":

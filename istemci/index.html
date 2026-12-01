@@ -86,7 +86,7 @@
 </div>
 
 <script>
-const ARALIK_MS = 500;      // IG-19: oynatma ani yarim saniyede bir gonderilir
+const ARALIK_MS = 250;      // IG-19: oynatma ani sik aralikla gonderilir (500 idi; E1 gecikme olcumu 250'yi onerdi, PT-02 <=1 sn)
 const ZAMAN_ASIMI_MS = 1500; // bu surede yanit gelmezse istek iptal edilir
 
 const video = document.getElementById("video");
@@ -323,7 +323,7 @@ function durumGoster(d) {
 }
 
 // --- Baglanti kopmasi (IG-12): kullaniciyi uyar, gelince otomatik devam ---
-const KOPMA_ESIGI = 3;       // art arda bu kadar istek basarisiz olursa "koptu" sayilir (~2-5 sn)
+const KOPMA_ESIGI = 5;       // art arda bu kadar istek basarisiz olursa "koptu" sayilir (~1.5-3 sn; aralik 250 ms'ye inince 3'ten 5'e cikarildi)
 let ardArdaHata = 0;
 let baglantiKoptu = false;
 
@@ -343,6 +343,67 @@ function baglantiDurumunuIsle(basarili) {
   }
 }
 
+// --- Gecikme olcumu (E1, yalniz ?olc=1): kare -> gozlukte gorunme suresini parcalara ayirir ---
+// Her sure KENDI saatiyle olculur, sonra toplanir; cihaz saatlerinin senkron olmasi gerekmez:
+//   kocu_ms     = kocunun durumu yazdigi an - kamera karesi (kocu saati)
+//   bekleme_ms  = sunucunun yaniti urettigi an - durumun yazildigi an (durum ne kadar bekledi)
+//   ag_ms       = istek/yanit gidis-donus suresinin yarisi
+//   cizim_ms    = yanit alindiktan ekrana cizilene kadar (bu cihazin saati)
+const OLC = new URLSearchParams(location.search).has("olc");
+const olcumler = [];        // bu oturumun olcumleri (konsoldan: olcumler)
+let gonderilmemis = [];
+if (OLC) {
+  const panel = document.createElement("div");
+  panel.id = "olcPanel";
+  panel.style.cssText = "position:absolute;left:8px;top:8px;z-index:6;padding:6px 10px;border-radius:8px;" +
+    "background:rgba(0,0,0,.8);font:12px/1.4 monospace;color:#9f9;white-space:pre";
+  panel.textContent = "Gecikme olcumu bekleniyor…";
+  document.getElementById("sahne").appendChild(panel);
+}
+
+// requestAnimationFrame saglikli mi? Gizli/arka plandaki sayfalarda ~1 sn'ye yavaslatilir; o zaman
+// "cizim" olcumu anlamsiz olur ve yalniz DOM guncelleme suresi alinir (panel bunu belirtir).
+let rafSaglikli = null;   // null = henuz olculmedi
+async function rafKontrol() {
+  const sureler = [];
+  for (let i = 0; i < 5; i++) {
+    const t0 = performance.now();
+    await new Promise((r) => requestAnimationFrame(r));
+    sureler.push(performance.now() - t0);
+  }
+  sureler.sort((a, b) => a - b);
+  rafSaglikli = sureler[2] < 100;
+}
+if (OLC) { rafKontrol(); setInterval(rafKontrol, 8000); }   // sayfa sonradan arka plana dusebilir: tekrar kontrol
+
+function gecikmeOlc(o, rttMs, cizimBasi) {
+  if (!o || !o.kare_zamani_ms) return;     // kocu henuz kare uretmedi
+  const olc = () => {
+    // Gizli sayfada requestAnimationFrame yavaslatilir; o durumda DOM guncelleme suresi alinir
+    const cizim = performance.now() - cizimBasi;
+    const kocu = o.yazildi_ms - o.kare_zamani_ms;
+    const bekleme = o.sunucu_zamani_ms - o.yazildi_ms;
+    const ag = rttMs / 2;
+    const satir = { zaman_ms: Date.now(), toplam_ms: kocu + bekleme + ag + cizim,
+                    kocu_ms: kocu, bekleme_ms: bekleme, ag_ms: ag, cizim_ms: cizim, rtt_ms: rttMs };
+    olcumler.push(satir); gonderilmemis.push(satir);
+    const son = olcumler.slice(-40), sirali = son.map((s) => s.toplam_ms).sort((a, b) => a - b);
+    const ort = (k) => Math.round(son.reduce((t, s) => t + s[k], 0) / son.length);
+    document.getElementById("olcPanel").textContent =
+      "VERI YASI (kare -> ekran)  son: " + Math.round(satir.toplam_ms) + " ms\n" +
+      "ort " + ort("toplam_ms") + "  %95 " + Math.round(sirali[Math.floor(0.95 * (sirali.length - 1))]) + " ms\n" +
+      "kocu " + ort("kocu_ms") + " · bekleme " + ort("bekleme_ms") + " · ag " + ort("ag_ms") + " · cizim " + ort("cizim_ms") + "\n" +
+      "+ yoklama payi: ort " + ARALIK_MS / 2 + ", en kotu " + ARALIK_MS + " ms (olay anina gore, hedef toplam ≤1000)" +
+      (rafSaglikli === false ? "\nUYARI: kare cizimi yavas (sayfa gizli?); 'cizim' yalniz DOM guncelleme suresidir" : "");
+    if (gonderilmemis.length >= 20) {      // 20 olcumde bir sunucuya yaz (cikti/gecikme_istemci.csv)
+      const paket = gonderilmemis; gonderilmemis = [];
+      fetch("/olcum", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(paket) })
+        .catch(() => { gonderilmemis = paket.concat(gonderilmemis); });
+    }
+  };
+  if (rafSaglikli === true && document.visibilityState === "visible") requestAnimationFrame(olc); else olc();
+}
+
 async function durumSor() {
   if (istekSuruyor) return;
   istekSuruyor = true;
@@ -353,11 +414,13 @@ async function durumSor() {
   try {
     // oynuyor=1/0: video oynuyor mu (sunucu t + gecen sure tahminini yalniz oynarken yapar)
     const oynuyor = video.paused ? 0 : 1;
-    const yanit = await fetch("/durum?t=" + t + "&oynuyor=" + oynuyor, { cache: "no-store", signal: iptal.signal });
+    const yanit = await fetch("/durum?t=" + t + "&oynuyor=" + oynuyor + (OLC ? "&olc=1" : ""), { cache: "no-store", signal: iptal.signal });
     if (!yanit.ok) throw new Error("HTTP " + yanit.status);
     const d = await yanit.json();
     const gecikme = Math.round(performance.now() - baslangic);
+    const cizimBasi = performance.now();
     durumGoster(d);
+    if (OLC) gecikmeOlc(d.olcum, gecikme, cizimBasi);
     baglantiGoster(true, "t=" + t + " gönderildi · " + gecikme + " ms");
     baglantiDurumunuIsle(true);
     window.sonDurum = d; // gelistirme icin: tarayici konsolundan bakilabilir

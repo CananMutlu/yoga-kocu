@@ -26,3 +26,5 @@ Yeni belirsizlik çıktıkça buraya eklenir. Durum: `açık` / `soruldu` / `kar
 | 11 | Kamera mesafesi d | ölçülmedi (rapor: ölçülerek belirlenecek) | — | açık |
 | 12 | Kullanıcı kaydı için etik izin/onay süreci | yazılı onay + yüz bulanıklaştırma + takma kod | — | açık |
 | 13 | Başarı ölçütü ve kabul eşiği (precision/recall/F1) | belirlenmedi | — | açık |
+| 14 | **Gecikme hedefi (PT-02 ≤ 1 sn)**: ölçüme göre bugünkü ayarlarla ortalama ≈ 0,99 sn, kötü durum ≈ 1,27 sn. Baskın pay işleme değil (≈ 70 ms), **titreme bekleme (0,5 sn)** ve **tarayıcı sorgu aralığı (0,5 sn)**. İkisi 0,25 sn olursa ortalama ≈ 0,6, kötü ≈ 0,75 sn | bekleme 0,5 sn, sorgu 0,5 sn (değiştirilmedi) | `poz_oturumu.KARAR_BEKLEME_SN`, `istemci/index.html ARALIK_MS` | açık, hocaya/ekibe sorulacak: hız mı kararlılık mı? |
+| 15 | Hedef "toplam gecikme" nereden nereye? | kamera karesi → tarayıcıda DOM güncellemesi (gözlük ekranının kendi gecikmesi yazılımla ölçülemez) | `gecikme.py` | açık |
