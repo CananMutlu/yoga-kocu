@@ -59,7 +59,7 @@ ORNEK_DURUM = {
 # thread'den yazacak. Bu yuzden ortak veriye kilitle erisilir.
 _kilit = threading.Lock()
 _durum = copy.deepcopy(BOS_DURUM)
-_oynatma = {"t": None, "alinma_zamani": None}
+_oynatma = {"t": None, "alinma_zamani": None, "oynuyor": None}  # oynuyor: None = istemci bildirmedi
 
 
 def durum_guncelle(**alanlar):
@@ -81,6 +81,18 @@ def oynatma_ani():
     if t is None:
         return None, None
     return t, time.monotonic() - alinma
+
+
+def oynatma_durumu():
+    """oynatma_ani() + videonun oynayip oynamadigi (T9). (t, yas, oynuyor) dondurur.
+
+    oynuyor: True/False (istemci ?oynuyor=1/0 gonderdiyse), bildirmediyse None.
+    Henuz t yoksa (None, None, None)."""
+    with _kilit:
+        t, alinma, oynuyor = _oynatma["t"], _oynatma["alinma_zamani"], _oynatma["oynuyor"]
+    if t is None:
+        return None, None, None
+    return t, time.monotonic() - alinma, oynuyor
 
 
 app = Flask(__name__)
@@ -116,9 +128,12 @@ def durum():
             return jsonify(hata="t sayi olmali, ornek: /durum?t=34.5"), 400
         if t < 0:
             return jsonify(hata="t negatif olamaz"), 400
+        oynuyor_metin = request.args.get("oynuyor")   # istege bagli: 1 = oynuyor, 0 = duraklatildi
+        oynuyor = {"1": True, "0": False}.get(oynuyor_metin)
         with _kilit:
             _oynatma["t"] = t
             _oynatma["alinma_zamani"] = time.monotonic()
+            _oynatma["oynuyor"] = oynuyor
 
     with _kilit:
         yanit = copy.deepcopy(_durum)
