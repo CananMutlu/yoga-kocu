@@ -1,0 +1,28 @@
+# Hocaya sorulacaklar / emin olmadığımız noktalar
+
+Raporda tanımlı olmayıp **varsayımla ilerlediğimiz** ya da doğrulayamadığımız şeyler.
+Yeni belirsizlik çıktıkça buraya eklenir. Durum: `açık` / `soruldu` / `karar verildi`.
+
+## Hocadan gelen kararlar
+
+- **Yakın/uzak kol ve taraf tanımları onaylandı** (yandan çekimde tarafsız `yakin_*` hedefler).
+- **Şu anki öncelik doğruluk değil, uçtan uca sistem:** sunucu → Beam Pro → gözlük ekranı, kendince doğru/yanlış geri bildirimin gözlükte görsel ve **sesli** verilmesi, ve durumun **bilgisayardan takip edilebilmesi**. Doğruluk ölçümü (tolerans, eşik, F1) sonraya.
+  Bu karar nedeniyle aşağıdaki 3, 4, 13 numaralı maddeler ertelendi.
+
+## Açık maddeler
+
+| # | Konu | Şu anki varsayımımız | Kodda nerede | Durum |
+|---|---|---|---|---|
+| 1 | **Puan formülü** | doğru geçen süre ÷ değerlendirilen süre × 100 (rapor yalnız "puan verilmeli" diyor) | `poz_oturumu.puan_hesapla` | açık |
+| 2 | Tutuş hedefi, mesaj süresi, ısınma, titreme bekleme | 5 sn, 3 sn, 2 sn, 0,5 sn | `poz_oturumu.py` başındaki sabitler | açık |
+| 3 | **Tolerans** | 15° (rapor: "deneme ölçümleriyle belirlenecek") | `anahtar_poz.VARSAYILAN_TOLERANS` | açık, T6 ile ölçülecek |
+| 4 | Poz yapılıyor mu eşiği (kosinüs benzerliği) | 0,983; simülasyonla seçildi, boşluk dar (±0,005) | `karsilastirma.BENZERLIK_ESIGI` | açık, gerçek kayıtla doğrulanmalı |
+| 5 | Oynatma anı zaman payı | 0,5 sn (rapor değer vermiyor) | `karsilastirma.ZAMAN_PAYI_SN` | açık, PT-02 gecikme ölçümü sonrası |
+| 6 | Yandan çekimde iki taraf da görünürse hangi taraf | hedefe daha yakın olan (kullanıcıyı haksız uyarmamak için) | `karsilastirma.hedefleri_coz` | açık |
+| 7 | Çok kısa pozlar (≈2 sn) tutuş hedefine ulaşamıyor | "süre doldu" olarak biter, puan yine hesaplanır | `poz_oturumu._basla` | açık |
+| 8 | CSV sütunları | VG-04'ün üst kümesi: `kod, sonuc, iptal_edilen` ekli | `poz_oturumu.CSV_SUTUNLARI` | açık |
+| 9 | Kalça ve omuz mesajlarının yön eşleşmesi ("kalçandan eğil", "kolunu indir") | bizim yorumumuz | `mesaj_uret.py` | açık, bir yoga eğitmeniyle doğrulanmalı |
+| 10 | Beam Pro'da Türkçe ses ve okuma süreleri | tarayıcı konuşma sentezi; yedek: önceden seslendirme | `istemci/index.html` | açık, cihazda test bekliyor |
+| 11 | Kamera mesafesi d | ölçülmedi (rapor: ölçülerek belirlenecek) | — | açık |
+| 12 | Kullanıcı kaydı için etik izin/onay süreci | yazılı onay + yüz bulanıklaştırma + takma kod | — | açık |
+| 13 | Başarı ölçütü ve kabul eşiği (precision/recall/F1) | belirlenmedi | — | açık |
