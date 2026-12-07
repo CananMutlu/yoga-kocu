@@ -5,7 +5,7 @@ from kocu import OynatmaTahmini
 
 
 def sifirla():
-    sunucu._oynatma.update({"t": None, "alinma_zamani": None, "oynuyor": None})
+    sunucu._oynatma.update({"t": None, "alinma_zamani": None, "oynuyor": None, "istemci": None})
 
 
 class OynuyorBayragiTesti(unittest.TestCase):
@@ -78,6 +78,59 @@ class BildirilenBayrakTahminiTesti(unittest.TestCase):
         _, bagli, oynuyor = o.guncelle(100.0, 10.0, 10.0, bildirilen=True)
         self.assertFalse(bagli)
         self.assertFalse(oynuyor)
+
+
+class TekKontrolEdenTesti(unittest.TestCase):
+    """T12: birden cok sayfa acikken t'yi yalniz bir sayfa belirler (kayit sismesi hatasi)."""
+
+    def setUp(self):
+        sifirla()
+        self.istemci = sunucu.app.test_client()
+
+    def sor(self, t, oynuyor, kimlik):
+        return self.istemci.get(f"/durum?t={t}&oynuyor={oynuyor}&istemci={kimlik}").get_json()
+
+    def test_ilk_sayfa_kontrol_eder(self):
+        self.assertTrue(self.sor(10, 1, "gozluk")["kontrol"])
+        self.assertEqual(sunucu.oynatma_durumu()[0], 10.0)
+
+    def test_iki_duraklatilmis_sayfa_t_titremez(self):
+        # 7 Aralik canli testindeki durum: gozluk 72. sn'de duraklatildi, bilgisayar sekmesi video sonunda.
+        self.sor(72, 0, "gozluk")
+        for _ in range(10):
+            self.assertFalse(self.sor(77.5, 0, "pc")["kontrol"])
+            self.assertTrue(self.sor(72, 0, "gozluk")["kontrol"])
+            self.assertEqual(sunucu.oynatma_durumu()[0], 72.0)
+
+    def test_oynatan_sayfa_devralir(self):
+        self.sor(77.5, 0, "pc")                       # duraklatilmis eski sekme
+        self.assertTrue(self.sor(5, 1, "gozluk")["kontrol"])   # kullanici gozlukte Oynat'a basti
+        self.assertFalse(self.sor(77.5, 0, "pc")["kontrol"])
+        self.assertEqual(sunucu.oynatma_durumu()[0], 5.0)
+
+    def test_oynayan_kontrol_eden_devredilmez(self):
+        self.sor(5, 1, "gozluk")
+        self.assertFalse(self.sor(30, 1, "pc")["kontrol"])
+        self.assertEqual(sunucu.oynatma_durumu()[0], 5.0)
+
+    def test_kontrol_eden_susarsa_devralinir(self):
+        self.sor(5, 1, "gozluk")
+        sunucu._oynatma["alinma_zamani"] -= sunucu.KONTROL_ZAMAN_ASIMI_SN + 1   # gozluk sayfasi kapandi
+        self.assertTrue(self.sor(30, 0, "pc")["kontrol"])
+        self.assertEqual(sunucu.oynatma_durumu()[0], 30.0)
+
+    def test_kimliksiz_eski_istemci_eskisi_gibi(self):
+        self.sor(5, 1, "gozluk")
+        yanit = self.istemci.get("/durum?t=9&oynuyor=1").get_json()
+        self.assertNotIn("kontrol", yanit)            # rapor alanlari degismez
+        self.assertEqual(sunucu.oynatma_durumu()[0], 9.0)
+
+    def test_yalniz_durum_sorgusunda_kontrol_alani_yok(self):
+        self.assertNotIn("kontrol", self.istemci.get("/durum").get_json())
+
+    def test_uzun_kimlik_kirpilir(self):
+        self.sor(5, 1, "x" * 500)
+        self.assertEqual(len(sunucu._oynatma["istemci"]), sunucu.ISTEMCI_KIMLIK_MAX)
 
 
 if __name__ == "__main__":

@@ -58,6 +58,8 @@
               background: var(--serit); font-size: 1.05rem; display: none; font-variant-numeric: tabular-nums; }
   #baglantiUyari { position: absolute; top: 0; left: 0; right: 0; padding: 12px; z-index: 4;
                    background: rgba(200, 90, 0, .94); text-align: center; font-size: 1.3rem; display: none; }
+  #izleyiciUyari { position: absolute; top: 0; left: 0; right: 0; padding: 10px; z-index: 3;
+                   background: rgba(70, 70, 160, .94); text-align: center; font-size: 1.1rem; display: none; }
 </style>
 </head>
 <body>
@@ -67,6 +69,7 @@
   <div id="mesajSerit"><span id="mesaj"></span><span class="sira" id="sira"></span></div>
 
   <div id="baglantiUyari">Bağlantı koptu, yeniden bağlanılıyor…</div>
+  <div id="izleyiciUyari">Koç başka bir cihazdaki videoyu takip ediyor. Diğer sayfayı kapatın ya da burada Oynat'a basın.</div>
   <canvas id="iskelet"></canvas>
   <div id="altBilgi"></div>
 
@@ -94,6 +97,10 @@ const oynatDugme = document.getElementById("oynatDugme");
 const zamanCubugu = document.getElementById("zamanCubugu");
 
 let istekSuruyor = false;   // onceki istek bitmeden yenisi gonderilmez (istekler ust uste binmez)
+// T12: sayfa kimligi. Ayni anda birden cok sayfa aciksa koc yalniz birinin (kontrol eden) videosunu
+// takip eder; digerleri "izleyici" olur, uyari gosterir ve sesli okumaz (iki cihaz ayni anda konusmasin).
+const ISTEMCI_KIMLIK = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+let kontrolEden = true;
 let surukleniyor = false;   // kullanici zaman cubugunu tutarken cubuk videoyla guncellenmez
 
 function sureYaz(sn) {
@@ -157,7 +164,7 @@ sesDugme.addEventListener("click", () => {
 
 function sesliOku(metin) {
   if (!metin) { sonOkunan = ""; return; } // mesaj kalkti: ayni mesaj sonra yine okunabilsin
-  if (!sesAcik || !("speechSynthesis" in window)) return;
+  if (!sesAcik || !kontrolEden || !("speechSynthesis" in window)) return;
   const simdi = performance.now();
   if (metin === sonOkunan && simdi - sonOkumaZamani < SES_TEKRAR_MS) return; // ayni mesaj, tekrar etme
   sonOkunan = metin;
@@ -414,9 +421,12 @@ async function durumSor() {
   try {
     // oynuyor=1/0: video oynuyor mu (sunucu t + gecen sure tahminini yalniz oynarken yapar)
     const oynuyor = video.paused ? 0 : 1;
-    const yanit = await fetch("/durum?t=" + t + "&oynuyor=" + oynuyor + (OLC ? "&olc=1" : ""), { cache: "no-store", signal: iptal.signal });
+    const yanit = await fetch("/durum?t=" + t + "&oynuyor=" + oynuyor + "&istemci=" + ISTEMCI_KIMLIK +
+                              (OLC ? "&olc=1" : ""), { cache: "no-store", signal: iptal.signal });
     if (!yanit.ok) throw new Error("HTTP " + yanit.status);
     const d = await yanit.json();
+    kontrolEden = d.kontrol !== false;   // alan yoksa (eski sunucu) kontrol eden sayilir
+    document.getElementById("izleyiciUyari").style.display = kontrolEden ? "none" : "block";
     const gecikme = Math.round(performance.now() - baslangic);
     const cizimBasi = performance.now();
     durumGoster(d);

@@ -59,7 +59,30 @@ ORNEK_DURUM = {
 # thread'den yazacak. Bu yuzden ortak veriye kilitle erisilir.
 _kilit = threading.Lock()
 _durum = copy.deepcopy(BOS_DURUM)
-_oynatma = {"t": None, "alinma_zamani": None, "oynuyor": None}  # oynuyor: None = istemci bildirmedi
+_oynatma = {"t": None, "alinma_zamani": None, "oynuyor": None,  # oynuyor: None = istemci bildirmedi
+            "istemci": None}  # oynatma anini kontrol eden sayfanin kimligi (None = kimliksiz/eski istemci)
+
+# T12: ayni anda birden cok sayfa acikken (or. bilgisayarda unutulan sekme + gozluk) her biri
+# farkli t gonderir; hepsine inanilirsa koc pozlar arasinda gidip gelir ve saniyede birkac
+# bos kayit yazar. Bu yuzden t'yi yalniz TEK sayfa (kontrol eden) belirler; digerleri izler.
+KONTROL_ZAMAN_ASIMI_SN = 3.0   # kontrol eden bu kadar susarsa baska sayfa devralabilir
+ISTEMCI_KIMLIK_MAX = 64
+
+
+def _kontrol_edebilir_mi(istemci, oynuyor, simdi):
+    """Bu istegin t'si kabul edilsin mi? Kilit icinde cagrilir.
+
+    Kurallar: kimliksiz (eski) istemci eskisi gibi her zaman kabul edilir; kontrol eden yoksa,
+    ayni sayfaysa ya da kontrol eden KONTROL_ZAMAN_ASIMI_SN'dir susuyorsa kabul edilir;
+    kontrol eden duraklatilmisken videoyu OYNATAN sayfa kontrolu devralir (kullanici
+    hangi cihazda oynat'a bastiysa o cihaz gecerlidir)."""
+    sahip = _oynatma["istemci"]
+    if istemci is None or sahip is None or istemci == sahip:
+        return True
+    alinma = _oynatma["alinma_zamani"]
+    if alinma is None or simdi - alinma > KONTROL_ZAMAN_ASIMI_SN:
+        return True
+    return oynuyor is True and _oynatma["oynuyor"] is False
 
 
 def durum_guncelle(**alanlar):
@@ -140,14 +163,18 @@ def durum():
             return jsonify(hata="t negatif olamaz"), 400
         oynuyor_metin = request.args.get("oynuyor")   # istege bagli: 1 = oynuyor, 0 = duraklatildi
         oynuyor = {"1": True, "0": False}.get(oynuyor_metin)
+        istemci = (request.args.get("istemci") or "")[:ISTEMCI_KIMLIK_MAX] or None   # T12: sayfa kimligi
         with _kilit:
-            _oynatma["t"] = t
-            _oynatma["alinma_zamani"] = time.monotonic()
-            _oynatma["oynuyor"] = oynuyor
+            simdi = time.monotonic()
+            kontrol = _kontrol_edebilir_mi(istemci, oynuyor, simdi)
+            if kontrol:
+                _oynatma.update(t=t, alinma_zamani=simdi, oynuyor=oynuyor, istemci=istemci)
 
     with _kilit:
         yanit = copy.deepcopy(_durum)
         olcum = dict(_olcum)
+    if t_metin is not None and request.args.get("istemci"):
+        yanit["kontrol"] = kontrol   # yalniz kimlik gonderen istemciye; rapor alanlari degismez
     if request.args.get("olc") == "1":   # gecikme olcumu (E1): yalniz istenince; rapor alanlari degismez
         yanit["olcum"] = {**olcum, "sunucu_zamani_ms": time.time() * 1000}
     return jsonify(yanit)
