@@ -1,12 +1,22 @@
 import types
 import unittest
 
+import csv
+import os
+import tempfile
+
 from kocu import (
     BAGLANTI_ZAMAN_ASIMI_SN,
+    PERFORMANS_SUTUNLARI,
     OynatmaTahmini,
     kisi_yok_sonucu,
     noktalar_listesi,
+    ozet_satirlari,
+    performans_kaydet,
+    performans_ozeti,
+    performans_satirlari,
 )
+from poz_oturumu import PozOturumu
 
 PROFIL = {"video": "v.mp4", "anahtar_pozlar": [
     {"baslangic_sn": 10, "bitis_sn": 40, "hedefler": []},
@@ -86,6 +96,64 @@ class NoktalarTesti(unittest.TestCase):
         liste = noktalar_listesi([n] * 33)
         self.assertEqual(len(liste), 33)
         self.assertEqual(liste[0], [0.1235, 0.5, -0.2, 0.988])   # [x, y, z, gorunurluk]
+
+
+class OturumOzetiTesti(unittest.TestCase):
+    """FT-18 / IG-21: soylenmemis mesajlar oturum ozetinde gorunur."""
+
+    def oturum(self, kayitlar):
+        o = PozOturumu(PROFIL)
+        o.kayitlar = kayitlar
+        return o
+
+    def kayit(self, poz, puan, iptal=""):
+        return {"poz": poz, "sure_sn": 3.0, "puan": puan, "hata_sayisi": 2, "sonuc": "sure_doldu",
+                "iptal_edilen": iptal}
+
+    def test_iptal_edilenler_ozette(self):
+        metin = "\n".join(ozet_satirlari(self.oturum([self.kayit("v.mp4#1", 60, "sol_diz;sag_omuz")])))
+        self.assertIn("soylenmeden iptal: sol_diz, sag_omuz", metin)
+        self.assertIn("soylenmeden iptal edilen mesaj: 2 (1 pozda)", metin)
+
+    def test_iptal_yoksa_satir_yok(self):
+        metin = "\n".join(ozet_satirlari(self.oturum([self.kayit("v.mp4#1", 90)])))
+        self.assertNotIn("iptal", metin)
+        self.assertIn("ortalama puan 90", metin)
+
+    def test_bos_oturum(self):
+        self.assertIn("poz sayisi 0", "\n".join(ozet_satirlari(self.oturum([]))))
+
+
+class PerformansOzetiTesti(unittest.TestCase):
+    """PT-01: ortalama ve en dusuk kare/sn."""
+
+    def test_ortalama_ve_en_dusuk(self):
+        oz = performans_ozeti([30, 28, 14, 30], [30, 40, 50])
+        self.assertEqual((oz["sure_sn"], oz["fps_ort"], oz["fps_min"]), (4, 25.5, 14.0))
+        self.assertEqual(oz["isleme_ort_ms"], 40)
+
+    def test_hedef_karsilastirmasi(self):
+        metin = "\n".join(performans_satirlari(performans_ozeti([30] * 60 + [14], [30])))
+        self.assertIn("ortalama SAGLANIYOR, en dusuk ASILIYOR", metin)
+        self.assertNotIn("NOT:", metin)
+
+    def test_kisa_olcum_uyarisi(self):
+        self.assertIn("en az 60 sn", "\n".join(performans_satirlari(performans_ozeti([30] * 10, [30]))))
+
+    def test_bos_olcum_cokmez(self):
+        self.assertEqual(performans_ozeti([], [])["fps_ort"], 0.0)
+
+    def test_csv_ekler(self):
+        with tempfile.TemporaryDirectory() as d:
+            yol = os.path.join(d, "alt", "p.csv")
+            satir = {**performans_ozeti([30, 29], [33]), "tarih": "2026-12-07T18:00:00", "kod": "K01", "kaynak": "0"}
+            performans_kaydet(yol, satir)
+            performans_kaydet(yol, satir)
+            with open(yol, encoding="utf-8") as f:
+                okunan = list(csv.DictReader(f))
+            self.assertEqual(len(okunan), 2)
+            self.assertEqual(list(okunan[0]), PERFORMANS_SUTUNLARI)
+            self.assertEqual(okunan[0]["fps_min"], "29.0")
 
 
 if __name__ == "__main__":

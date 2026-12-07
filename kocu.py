@@ -19,6 +19,8 @@ Kullanim:
 Tuslar (bilgisayar paneli):  r = oturumu bastan baslat   o = ozeti yazdir   q = cikis
 """
 import argparse
+import csv
+from datetime import datetime
 import glob
 import logging
 import os
@@ -77,6 +79,64 @@ class OynatmaTahmini:
                 self._degisim_zamani = simdi - yas
             oynuyor = (simdi - self._degisim_zamani) < OYNUYOR_PENCERESI_SN
         return (t + min(yas, MAX_TAHMIN_SN) if oynuyor else t), True, oynuyor
+
+
+PT01_HEDEF_FPS = 15        # rapor PT-01: islem hizi >= 15 kare/sn
+PT01_OLCUM_SN = 60         # rapor PT-01: 60 sn kayitta olculur
+PERFORMANS_CSV = os.path.join("cikti", "performans_olcumleri.csv")
+PERFORMANS_SUTUNLARI = ["tarih", "kod", "kaynak", "sure_sn", "fps_ort", "fps_min",
+                        "isleme_ort_ms", "isleme_p95_ms"]
+
+
+def ozet_satirlari(oturum):
+    """Oturum ozeti (IG-13, FT-18/IG-21): poz kayitlari ve SOYLENMEDEN IPTAL EDILEN mesajlar."""
+    o = oturum.ozet()
+    satirlar = ["--- OTURUM OZETI ---"]
+    for k in o["kayitlar"]:
+        satir = f"  {k['poz']}  sure {k['sure_sn']} sn  puan {k['puan']}  {k['sonuc']}  hata {k['hata_sayisi']}"
+        if k["iptal_edilen"]:
+            satir += "  soylenmeden iptal: " + k["iptal_edilen"].replace(";", ", ")
+        satirlar.append(satir)
+    satirlar.append(f"  poz sayisi {o['poz_sayisi']}, ortalama puan {o['ortalama_puan']}")
+    if o["iptal_edilen"]:
+        adet = sum(len(eklemler) for _, eklemler in o["iptal_edilen"])
+        satirlar.append(f"  soylenmeden iptal edilen mesaj: {adet} ({len(o['iptal_edilen'])} pozda)")
+    return satirlar
+
+
+def performans_ozeti(fps_degerleri, isleme_ms):
+    """PT-01: saniyelik kare hizi olcumlerinden ortalama/en dusuk + kare basina isleme suresi."""
+    fps = [float(f) for f in fps_degerleri]
+    ist = istatistik(isleme_ms)
+    return {
+        "sure_sn": len(fps),   # her olcum 1 sn'lik pencere
+        "fps_ort": round(sum(fps) / len(fps), 1) if fps else 0.0,
+        "fps_min": round(min(fps), 1) if fps else 0.0,
+        "isleme_ort_ms": round(ist["ort"]),
+        "isleme_p95_ms": round(ist["p95"]),
+    }
+
+
+def performans_satirlari(oz):
+    satirlar = [f"PT-01 kare hizi ({oz['sure_sn']} sn): ort {oz['fps_ort']} kare/sn, en dusuk {oz['fps_min']} kare/sn "
+                f"(hedef >= {PT01_HEDEF_FPS}): ortalama " +
+                ("SAGLANIYOR" if oz["fps_ort"] >= PT01_HEDEF_FPS else "ASILIYOR") +
+                ", en dusuk " + ("SAGLANIYOR" if oz["fps_min"] >= PT01_HEDEF_FPS else "ASILIYOR"),
+                f"Kare basina isleme suresi: ort {oz['isleme_ort_ms']} ms, %95 {oz['isleme_p95_ms']} ms"]
+    if oz["sure_sn"] < PT01_OLCUM_SN:
+        satirlar.append(f"  NOT: olcum {oz['sure_sn']} sn; PT-01 icin en az {PT01_OLCUM_SN} sn calistirin.")
+    return satirlar
+
+
+def performans_kaydet(yol, satir):
+    """T13 sonuc tablosu icin her calistirmanin ozetini CSV'ye ekler."""
+    yeni = not os.path.isfile(yol)
+    os.makedirs(os.path.dirname(yol) or ".", exist_ok=True)
+    with open(yol, "a", newline="", encoding="utf-8") as f:
+        yazici = csv.DictWriter(f, fieldnames=PERFORMANS_SUTUNLARI)
+        if yeni:
+            yazici.writeheader()
+        yazici.writerow({k: satir[k] for k in PERFORMANS_SUTUNLARI})
 
 
 def kisi_yok_sonucu(profil, t):
@@ -197,6 +257,7 @@ def main():
     fps = 0.0
     son_fps_zamani = baslangic
     fps_sayac = 0
+    fps_degerleri = []   # PT-01: her 1 sn'lik pencerenin kare hizi, cikista ozetlenir
     son_yazdirma = 0.0
 
     with vision.PoseLandmarker.create_from_options(ayarlar) as model:
@@ -230,6 +291,7 @@ def main():
             fps_sayac += 1
             if time.perf_counter() - son_fps_zamani >= 1.0:
                 fps = fps_sayac / (time.perf_counter() - son_fps_zamani)
+                fps_degerleri.append(fps)
                 fps_sayac, son_fps_zamani = 0, time.perf_counter()
 
             sonuc = model.detect_for_video(
@@ -306,17 +368,17 @@ def main():
             if tus == ord("r"):
                 oturum = PozOturumu(profil, kayit_yolu=s.kayit, kod=s.kod)
             if tus == ord("o"):
-                print("\n--- OTURUM OZETI ---")
-                for k in oturum.kayitlar:
-                    print(f"  {k['poz']}  sure {k['sure_sn']} sn  puan {k['puan']}  {k['sonuc']}  hata {k['hata_sayisi']}")
-                print("  ortalama puan:", oturum.ozet()["ortalama_puan"], flush=True)
+                print("\n" + "\n".join(ozet_satirlari(oturum)), flush=True)
 
     kamera.release()
     cv2.destroyAllWindows()
-    if kocu_sureleri:   # E1: islemin kendi payi (iskelet + karsilastirma + oturum + yazma)
-        ist = istatistik(kocu_sureleri)
-        print(f"\nKare basina isleme suresi: ort {ist['ort']:.0f} ms, %95 {ist['p95']:.0f} ms, "
-              f"en kotu {ist['maks']:.0f} ms ({ist['n']} kare)")
+    print("\n" + "\n".join(ozet_satirlari(oturum)))   # FT-18: cikista ozet her zaman yazilir
+    if fps_degerleri and kocu_sureleri:   # PT-01 + E1: islem hizi ve islemin kendi payi
+        oz = performans_ozeti(fps_degerleri, kocu_sureleri)
+        print("\n" + "\n".join(performans_satirlari(oz)))
+        performans_kaydet(PERFORMANS_CSV, {**oz, "tarih": datetime.now().isoformat(timespec="seconds"),
+                                           "kod": s.kod, "kaynak": s.kamera})
+        print(f"(T13 tablosu icin eklendi: {PERFORMANS_CSV})", flush=True)
 
 
 if __name__ == "__main__":
