@@ -39,6 +39,7 @@ from anahtar_poz import profil_olustur
 from canli_deneme import EKLEM_NOKTASI, OTURUM_RENK, ascii_yap, satirlari_yaz
 from gecikme import istatistik
 from hatalar import ReferansHatasi
+from kadraj import KadrajRehberi, kadraj_mesaji_uret, sorunlu_noktalar
 from karsilastirma import anahtar_poz_bul, karsilastir, profil_oku
 from poz_oturumu import PozOturumu
 from referans_isleyici import acilari_cikar, profil_yaz
@@ -149,6 +150,39 @@ def kisi_yok_sonucu(profil, t):
     return {"durum": durum, "anahtar_poz": sira, "benzerlik": None, "hatalar": [], "eksik": []}
 
 
+def kadraj_mesaji_ekle(karsilastirma, rehber, zaman, landmarklar):
+    """E2: kadraja_gir durumunda sonuca yonlu mesaj ekler ("Bir adım geri çekil" vb.).
+    landmarklar: MediaPipe noktalari ya da None (kamerada kisi yok)."""
+    if karsilastirma["durum"] != "kadraja_gir":
+        rehber.sifirla()
+        return karsilastirma
+    if landmarklar:
+        norm = [(n.x, n.y) for n in landmarklar]
+        gorunurluk = [n.visibility for n in landmarklar]
+    else:
+        norm = gorunurluk = None
+    ham = kadraj_mesaji_uret(norm, gorunurluk, karsilastirma["eksik"])
+    karsilastirma["kadraj_mesaji"] = rehber.guncelle(zaman, ham)
+    return karsilastirma
+
+
+def kadraj_tani_satiri(t, durum, karsilastirma, landmarklar):
+    """--kadraj-tani: kisinin goruntudeki kutusu (govde+bacak noktalari, normalize) ve
+    sorunlu noktalarin yeri. Goruntu kaydetmez; yalniz sayi yazar."""
+    bas = f"TANI t={'-' if t is None else f'{t:.1f}'} {durum['durum']} mesaj={ascii_yap(durum['mesaj']) or '-'}"
+    if not landmarklar:
+        return bas + " | kisi yok"
+    nok = [(n.x, n.y) for n in landmarklar]
+    gor = [n.visibility for n in landmarklar]
+    xs = [nok[i][0] for i in range(11, 29)]
+    ys = [nok[i][1] for i in range(11, 29)]
+    kutu = f"kutu x={min(xs):.2f}..{max(xs):.2f} y={min(ys):.2f}..{max(ys):.2f}"
+    ayak = f"ayak y={nok[27][1]:.2f}/{nok[28][1]:.2f} g={gor[27]:.1f}/{gor[28]:.1f}"
+    yerler = sorunlu_noktalar(nok, gor, karsilastirma.get("eksik", []))
+    sorun = ",".join(f"{k}:{len(v)}" for k, v in sorted(yerler.items())) or "-"
+    return f"{bas} | {kutu} {ayak} | eksik={','.join(karsilastirma.get('eksik', [])) or '-'} sorun={sorun}"
+
+
 def noktalar_listesi(landmarklar):
     """/durum icin 33 noktanin [x, y, z, gorunurluk] listesi (normalize; goruntu degil, sayi)."""
     return [[round(n.x, 4), round(n.y, 4), round(n.z, 4), round(n.visibility, 3)] for n in landmarklar]
@@ -202,6 +236,10 @@ def main():
     ayrac.add_argument("--kod", default="TEST", help="oturum kaydi icin takma kod (kisisel ad yazmayin)")
     ayrac.add_argument("--kayit", default=os.path.join("cikti", "oturum_kayitlari.csv"))
     ayrac.add_argument("--pencere-yok", action="store_true", help="paneli acmadan saniyede bir durum yaz (test)")
+    ayrac.add_argument("--sabit-t", type=float, default=None,
+                       help="test: Beam Pro'nun oynatma ani yerine hep bu ani (sn) kullan; koc tek pozda kalir")
+    ayrac.add_argument("--kadraj-tani", action="store_true",
+                       help="test (E2): saniyede bir kadraj durumunu ve vucudun goruntudeki yerini yaz")
     s = ayrac.parse_args()
 
     if s.video:
@@ -245,6 +283,7 @@ def main():
     oturum = PozOturumu(profil, kayit_yolu=s.kayit, kod=s.kod)
     tahmin = OynatmaTahmini()
     yumusatici = AciYumusatici()
+    kadraj_rehberi = KadrajRehberi()
     baglantilar = vision.PoseLandmarksConnections.POSE_LANDMARKS
     ayarlar = vision.PoseLandmarkerOptions(
         base_options=BaseOptions(model_asset_path=MODEL),
@@ -259,6 +298,7 @@ def main():
     fps_sayac = 0
     fps_degerleri = []   # PT-01: her 1 sn'lik pencerenin kare hizi, cikista ozetlenir
     son_yazdirma = 0.0
+    son_tani = 0.0
 
     with vision.PoseLandmarker.create_from_options(ayarlar) as model:
         print("Hazir: kamera dongusu basladi.", flush=True)
@@ -301,6 +341,8 @@ def main():
 
             t_ham, yas, bildirilen = sunucu.oynatma_durumu()
             t, bagli, oynuyor = tahmin.guncelle(simdi, t_ham, yas, bildirilen)
+            if s.sabit_t is not None:   # test: koc hep ayni pozda kalsin
+                t = s.sabit_t
 
             noktalar = []
             xy = gorunurluk = None
@@ -313,9 +355,15 @@ def main():
                 noktalar = noktalar_listesi(nokta)
             else:
                 karsilastirma = kisi_yok_sonucu(profil, t)
+            kadraj_mesaji_ekle(karsilastirma, kadraj_rehberi, simdi,
+                               sonuc.pose_landmarks[0] if sonuc.pose_landmarks else None)
 
             durum = oturum.adim(simdi, karsilastirma)
             sunucu.durum_guncelle(**durum, noktalar=noktalar)
+            if s.kadraj_tani and simdi - son_tani >= 1.0:
+                son_tani = simdi
+                print(kadraj_tani_satiri(t, durum, karsilastirma,
+                                         sonuc.pose_landmarks[0] if sonuc.pose_landmarks else None), flush=True)
 
             # E1: bu durumun hangi kare/anda uretildigini sunucuya bildir (/durum?olc=1 ile okunur)
             yazildi_ms = time.time() * 1000

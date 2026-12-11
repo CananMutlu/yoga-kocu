@@ -261,8 +261,14 @@ class PozOturumu:
         isinmada = (zaman - self._giris) < self._isinma_sn
 
         if kosul == "kadraja_gir":              # IG-08: hata yerine uyari, sure sayilmaz
+            # E2: kocu.py yonlu mesaj ("Bir adım geri çekil") verdiyse o; titreme bekleme
+            # suresindeki karelerde onceki kadraj mesaji korunur; yoksa genel "Kadraja gir".
+            yonlu = sonuc.get("kadraj_mesaji")
+            if yonlu:
+                self._mesaj_metni = yonlu
+            elif not (self.durum == KADRAJ and self._mesaj_metni):
+                self._mesaj_metni = self._kadraj_mesaji
             self.durum = KADRAJ
-            self._mesaj_metni = self._kadraj_mesaji
             self._mesaji_birak()
         elif kosul == "poz_yok":
             self.durum = POZ_BEKLENIYOR

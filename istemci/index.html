@@ -255,13 +255,13 @@ const EKLEM_NOKTASI = { sol_omuz: 11, sag_omuz: 12, sol_dirsek: 13, sag_dirsek: 
                         sol_kalca: 23, sag_kalca: 24, sol_diz: 25, sag_diz: 26 };
 const GORUNURLUK_ESIGI = 0.5;
 
-function iskeletCiz(noktalar, hataliEklemler, deneme = 0) {
+function iskeletCiz(noktalar, hataliEklemler, dogru = false, deneme = 0) {
   const tuval = document.getElementById("iskelet");
   if (!noktalar || noktalar.length < 33) { tuval.style.display = "none"; return; }
   tuval.style.display = "block";
   const olcu = tuval.getBoundingClientRect();
   if ((olcu.width < 10 || olcu.height < 10) && deneme < 5) {   // kutu henuz yerlesmedi: bir sonraki karede dene
-    requestAnimationFrame(() => iskeletCiz(noktalar, hataliEklemler, deneme + 1));
+    requestAnimationFrame(() => iskeletCiz(noktalar, hataliEklemler, dogru, deneme + 1));
     return;
   }
   const oran = window.devicePixelRatio || 1;
@@ -291,7 +291,7 @@ function iskeletCiz(noktalar, hataliEklemler, deneme = 0) {
   for (const [a, b] of IS_BAGLANTILARI) {
     if (!gorunur(a) || !gorunur(b)) continue;
     const [x1, y1] = koordinat(a), [x2, y2] = koordinat(b);
-    c.strokeStyle = kirmizi(a, b) ? "#ff3b3b" : "#e8e8e8";
+    c.strokeStyle = kirmizi(a, b) ? "#ff3b3b" : (dogru ? "#3ddc6a" : "#e8e8e8");   // tutusta yesil
     c.lineWidth = kirmizi(a, b) ? 4 : 2.5;
     c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
   }
@@ -314,19 +314,24 @@ function altBilgiGoster(d) {
   kutu.style.display = "block";
 }
 
+// Dogru tutusta koc mesaj gondermez (sesli onay yok; hocaya soru #17). Yalniz gorsel onay:
+// yesil serit + yesil iskelet. Bu metin sesliOku'ya gitmez, okunmaz.
+const DOGRU_METNI = "Doğru ✓";
+
 function durumGoster(d) {
   sesliOku(d.mesaj);
   const serit = document.getElementById("mesajSerit");
   serit.className = d.durum;                     // duruma gore renk (duzeltme, tutus, bitis, kadraj)
-  if (d.mesaj) {
-    document.getElementById("mesaj").textContent = d.mesaj;
-    document.getElementById("sira").textContent = d.toplam_hata > 0 ? d.sira + "/" + d.toplam_hata : "";
+  const dogru = d.durum === "tutus";
+  if (d.mesaj || dogru) {
+    document.getElementById("mesaj").textContent = d.mesaj || DOGRU_METNI;
+    document.getElementById("sira").textContent = d.mesaj && d.toplam_hata > 0 ? d.sira + "/" + d.toplam_hata : "";
     serit.style.display = "block";
   } else {
     serit.style.display = "none";
   }
   altBilgiGoster(d);
-  iskeletCiz(d.noktalar, d.hatali_eklemler || []);
+  iskeletCiz(d.noktalar, d.hatali_eklemler || [], dogru);
 }
 
 // --- Baglanti kopmasi (IG-12): kullaniciyi uyar, gelince otomatik devam ---
