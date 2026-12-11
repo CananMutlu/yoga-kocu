@@ -4,7 +4,6 @@ from types import SimpleNamespace
 from kadraj import (
     GERI_CEKIL,
     KADRAJA_GIR,
-    KAMERAYA_DON,
     SAGA_KAY,
     SOLA_KAY,
     KadrajRehberi,
@@ -124,26 +123,13 @@ class MesajTesti(unittest.TestCase):
         degistir(n, g, [13, 14, 15, 16], g=0.2)   # iki kol da gorunmuyor
         self.assertEqual(kadraj_mesaji_uret(n, g, ["sol_dirsek", "sag_dirsek"]), "Kolların görünmüyor")
 
-    def test_onden_pozda_tek_taraf_ortuluyse_kameraya_don(self):  # canli testte gorulen durum
-        n, g = ayakta_kisi()
-        degistir(n, g, [25, 27], g=0.1)   # yan donunce arkadaki (sol) diz ve ayak gizlenir
-        self.assertEqual(kadraj_mesaji_uret(n, g, BACAKLAR), KAMERAYA_DON)
-
-    def test_yandan_pozda_kameraya_don_denmez(self):
-        n, g = ayakta_kisi()
-        degistir(n, g, [25, 26], g=0.1)
-        self.assertEqual(kadraj_mesaji_uret(n, g, ["yakin_diz"]), "Dizlerin görünmüyor")
-        n, g = ayakta_kisi()
-        degistir(n, g, [25], g=0.1)       # yakin_ hedefte tek taraf ortulu: yine parca mesaji
-        self.assertEqual(kadraj_mesaji_uret(n, g, ["yakin_diz"]), "Dizlerin görünmüyor")
-
     def test_iki_taraf_ortuluyse_parca_mesaji(self):
         n, g = ayakta_kisi()
         degistir(n, g, [25, 26], g=0.1)
         self.assertEqual(kadraj_mesaji_uret(n, g, BACAKLAR), "Dizlerin görünmüyor")
 
     def test_mesajlar_kisa(self):  # AG-02: tek satir, hizli okunur
-        for m in (KADRAJA_GIR, GERI_CEKIL, SOLA_KAY, SAGA_KAY, KAMERAYA_DON, "Ayakların görünmüyor",
+        for m in (KADRAJA_GIR, GERI_CEKIL, SOLA_KAY, SAGA_KAY, "Ayakların görünmüyor",
                   "Dizlerin görünmüyor", "Kolların görünmüyor", "Kalçan görünmüyor",
                   "Omuzların görünmüyor"):
             self.assertLessEqual(len(m), 32, m)

@@ -32,7 +32,6 @@ KADRAJA_GIR = "Kadraja gir"
 GERI_CEKIL = "Bir adım geri çekil"
 SOLA_KAY = "Biraz sola kay"
 SAGA_KAY = "Biraz sağa kay"
-KAMERAYA_DON = "Yüzünü kameraya dön"
 
 # Ortulu (kadraj icinde ama gorunmeyen) noktalar icin, oncelik sirasiyla.
 _PARCA_MESAJI = [
@@ -107,16 +106,6 @@ def _boy_sigmiyor(noktalar, pay):
     return max(ys) - min(ys) > 1 - 2 * pay
 
 
-def _yan_donmus(ortulu, eksik):
-    """Onden cekilmis pozda (hedefler sol_/sag_ diye ayri) kadraj icinde gorunmeyen noktalarin
-    hepsi ayni taraftaysa kullanici buyuk ihtimalle yan donmustur: arka taraf one gizlenir.
-    Yandan cekilmis pozlarda hedefler "yakin_" oldugundan bu mesaj cikmaz.
-    MediaPipe'ta sol taraf noktalari tek (11, 13, ...), sag taraf cift numaralidir."""
-    if not ortulu or not any(ad.startswith(("sol_", "sag_")) for ad in eksik):
-        return False
-    return len({i % 2 for i in ortulu}) == 1
-
-
 def kadraj_mesaji_uret(noktalar, gorunurluk, eksik, pay=KENAR_PAYI, aynali=GORUNTU_AYNALI):
     """Yonlu kadraj mesaji.
 
@@ -125,8 +114,8 @@ def kadraj_mesaji_uret(noktalar, gorunurluk, eksik, pay=KENAR_PAYI, aynali=GORUN
     gorunurluk: 33 deger. eksik: karsilastirma sonucundaki "eksik" listesi.
 
     Oncelik: iki yan kenar birden ya da boy kadraja sigmiyor -> geri cekil; tek yan kenar -> sola/saga kay;
-    alt/ust kenar -> geri cekil; onden pozda yalniz bir taraf ortulu -> "Yüzünü kameraya dön";
-    kadraj icinde ortulu -> "... görünmüyor".
+    alt/ust kenar -> geri cekil; kadraj icinde ortulu -> "... görünmüyor".
+    (Tek tarafi gizli eklem karsilastirmada eksik sayilmaz; bkz. karsilastirma.hedefleri_coz.)
     """
     if not noktalar or not eksik:
         return KADRAJA_GIR
@@ -146,8 +135,6 @@ def kadraj_mesaji_uret(noktalar, gorunurluk, eksik, pay=KENAR_PAYI, aynali=GORUN
     if "alt" in yerler or "ust" in yerler:
         return GERI_CEKIL
     ortulu = yerler.get("ic", set())
-    if _yan_donmus(ortulu, eksik):
-        return KAMERAYA_DON
     for parca, mesaj in _PARCA_MESAJI:
         if ortulu & parca:
             return mesaj

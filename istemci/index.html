@@ -318,8 +318,12 @@ function altBilgiGoster(d) {
 // yesil serit + yesil iskelet. Bu metin sesliOku'ya gitmez, okunmaz.
 const DOGRU_METNI = "Doğru ✓";
 
+// Bu mesajlar ekranda gosterilir ama sesli okunmaz: kullanici kadraja girmeye ugrasirken
+// kisa pozlar art arda atlanir ve her biri sesli soylenince kadraj uyarisinin ustune biner.
+const SESSIZ_MESAJLAR = new Set(["Poz atlandı"]);   // mesaj_uret.bitis_mesaji_uret ile ayni metin
+
 function durumGoster(d) {
-  sesliOku(d.mesaj);
+  sesliOku(SESSIZ_MESAJLAR.has(d.mesaj) ? "" : d.mesaj);
   const serit = document.getElementById("mesajSerit");
   serit.className = d.durum;                     // duruma gore renk (duzeltme, tutus, bitis, kadraj)
   const dogru = d.durum === "tutus";

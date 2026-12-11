@@ -8,6 +8,7 @@ from karsilastirma import (
     anahtar_poz_bul,
     benzerlik,
     hedefleri_coz,
+    kameraya_donuk_mu,
     karsilastir,
     profil_oku,
 )
@@ -127,10 +128,11 @@ class KarsilastirmaTesti(unittest.TestCase):
         self.assertEqual(karsilastir(canli(**DOGRU_1), profil(), None)["durum"], "oynatma_yok")
 
     def test_gorunmeyen_eklem_kadraja_gir(self):
-        c = canli(sag_diz=100, sol_diz=None, govde_dikligi=10)
+        # tek tarafi gizli eklem artik eksik sayilmaz (TekTarafGizliTesti); tarafsiz hedef ornegi:
+        c = canli(sag_diz=100, sol_diz=170, govde_dikligi=None)
         s = karsilastir(c, profil(), 15)
         self.assertEqual(s["durum"], "kadraja_gir")
-        self.assertEqual(s["eksik"], ["sol_diz"])
+        self.assertEqual(s["eksik"], ["govde_dikligi"])
         self.assertEqual(s["hatalar"], [])   # hata yerine uyari
 
     def test_farkli_poz_yapiliyorsa_poz_yok(self):
@@ -195,3 +197,64 @@ class BenzerlikTesti(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TekTarafGizliTesti(unittest.TestCase):
+    """Profil iki tarafi ayri istese de (sag_diz + sol_diz) kullanici yan durunca arka taraf
+    gizlenir: gorunen taraf degerlendirilir, kadraj uyarisi verilmez (canli test, 12. hafta)."""
+    T = 15  # 1. poz: sag_diz 100, sol_diz 170, govde 10
+
+    def test_bir_taraf_gizliyse_gorunen_degerlendirilir(self):
+        s = karsilastir(canli(sag_diz=100, govde_dikligi=10), profil(), self.T)
+        self.assertEqual(s["durum"], "dogru")
+        self.assertEqual(s["eksik"], [])
+
+    def test_gorunen_taraf_hataliysa_hata_verilir(self):
+        s = karsilastir(canli(sol_diz=120, govde_dikligi=10), profil(), self.T)
+        self.assertEqual(s["durum"], "hata")
+        self.assertEqual(s["hatalar"][0]["eklem"], "sol_diz")
+
+    def test_iki_taraf_da_gizliyse_kadraja_gir(self):
+        s = karsilastir(canli(govde_dikligi=10), profil(), self.T)
+        self.assertEqual(s["durum"], "kadraja_gir")
+        self.assertEqual(sorted(s["eksik"]), ["sag_diz", "sol_diz"])
+
+
+class KameraDonukIkiTarafTesti(unittest.TestCase):
+    """Kullanici kameraya onden bakarken "yakin_" hedeflerde iki taraf da tutmali: tek kolu
+    kaldirarak "kollar yukarida" pozu gecilmemeli (canli test, 12. hafta)."""
+    T = 35  # 2. poz: yakin_diz 90, yakin_kalca 60, govde 100
+
+    def test_onden_tek_taraf_dogru_digeri_yanlis_hata(self):
+        c = canli(sag_diz=90, sol_diz=150, sag_kalca=60, govde_dikligi=100, kameraya_donuk=True)
+        s = karsilastir(c, profil(), self.T, benzerlik_esigi=0)
+        self.assertEqual(s["durum"], "hata")
+        self.assertEqual(s["hatalar"][0]["eklem"], "sol_diz")
+
+    def test_onden_iki_taraf_dogru(self):
+        c = canli(sag_diz=90, sol_diz=92, sag_kalca=60, govde_dikligi=100, kameraya_donuk=True)
+        self.assertEqual(karsilastir(c, profil(), self.T)["durum"], "dogru")
+
+    def test_yandan_ya_da_bilinmiyorsa_hedefe_yakin_taraf(self):
+        for donuk in (False, None):
+            c = canli(sag_diz=90, sol_diz=150, sag_kalca=60, govde_dikligi=100, kameraya_donuk=donuk)
+            self.assertEqual(karsilastir(c, profil(), self.T, benzerlik_esigi=0)["durum"], "dogru")
+
+
+class KameraDonukMuTesti(unittest.TestCase):
+    def noktalar(self, omuz_genisligi):
+        n = [(0.0, 0.0)] * 33
+        n[11], n[12] = (300 - omuz_genisligi / 2, 200), (300 + omuz_genisligi / 2, 200)
+        n[23], n[24] = (290, 400), (310, 400)   # govde boyu ~200 px
+        return n
+
+    def test_onden(self):
+        self.assertTrue(kameraya_donuk_mu(self.noktalar(140)))
+
+    def test_yandan(self):
+        self.assertFalse(kameraya_donuk_mu(self.noktalar(30)))
+
+    def test_govde_gorunmuyorsa_bilinmiyor(self):
+        g = [0.99] * 33
+        g[12] = 0.1
+        self.assertIsNone(kameraya_donuk_mu(self.noktalar(140), g))

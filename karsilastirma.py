@@ -59,16 +59,50 @@ def anahtar_poz_bul(profil, t, pay_sn=ZAMAN_PAYI_SN):
     return None
 
 
+KAMERAYA_DONUK_ORAN = 0.45   # omuz genisligi / govde boyu; onden ~0.6-0.8, yandan ~0.1-0.3
+
+
+def kameraya_donuk_mu(noktalar, gorunurluk=None, oran=KAMERAYA_DONUK_ORAN):
+    """Kullanici kameraya onden mi bakiyor? noktalar piksel (x, y) olmali (en-boy orani dogru).
+    Omuzlar arasi yatay uzaklik, omuz ortasi-kalca ortasi uzakligina oranlanir. Govde noktalari
+    gorunmuyorsa None (bilinmiyor)."""
+    if gorunurluk is not None and min(gorunurluk[i] for i in (11, 12, 23, 24)) < 0.5:
+        return None
+    omuz_x = abs(noktalar[11][0] - noktalar[12][0])
+    omx, omy = (noktalar[11][0] + noktalar[12][0]) / 2, (noktalar[11][1] + noktalar[12][1]) / 2
+    kax, kay = (noktalar[23][0] + noktalar[24][0]) / 2, (noktalar[23][1] + noktalar[24][1]) / 2
+    govde = math.hypot(omx - kax, omy - kay)
+    if govde == 0:
+        return None
+    return omuz_x / govde >= oran
+
+
+def _karsi_taraf_olculuyor(ad, poz, canli):
+    """"sag_diz" gibi tarafli hedefin karsi tarafi ("sol_diz") da bu pozun hedefiyse ve canlida
+    olculebiliyorsa True. Kullanici yan dururken arka taraf one gizlenir; egitmen de yan dursa
+    profil iki tarafi birden isteyebilir (orn. bacaklar acikken iki diz de gorunur). Bu durumda
+    gorunen taraf yeterli sayilir; iki taraf da gizliyse yine kadraj uyarisi verilir."""
+    if not ad.startswith(("sag_", "sol_")):
+        return False
+    karsi = ("sol_" if ad.startswith("sag_") else "sag_") + ad[4:]
+    return canli.get(karsi) is not None and any(h["eklem"] == karsi for h in poz["hedefler"])
+
+
 def hedefleri_coz(poz, canli):
     """Profil hedeflerini canli olcumlerle eslestirir.
 
     "yakin_diz" gibi tarafsiz hedefler icin kullanicinin gorunen tarafi secilir:
-    yalniz bir taraf gorunuyorsa o; ikisi de gorunuyorsa hedefe daha yakin olan
-    (yakin tarafi bilinmedigi icin kullaniciyi haksiz yere uyarmamak adina).
+    yalniz bir taraf gorunuyorsa o. Ikisi de gorunuyorsa:
+      - kullanici kameraya ONDEN bakiyorsa (canli["kameraya_donuk"] True) hedefe UZAK olan:
+        iki taraf da hedefi tutmali; yoksa tek kol kaldirarak "kollar yukarida" pozu gecilirdi
+        (canli test, 12. hafta);
+      - yandan bakiyorsa ya da bilinmiyorsa hedefe yakin olan (arka taraf guvenilmez,
+        kullaniciyi haksiz yere uyarmamak adina).
 
     Donus: (cozulen, eksik)
       cozulen: [{"eklem": gercek_ad, "hedef", "tolerans", "olculen"}]
-      eksik: olculemeyen (gorunmeyen) hedef adlari
+      eksik: olculemeyen (gorunmeyen) hedef adlari. Tarafli hedefin yalniz bir tarafi
+             gizliyse (karsi tarafi olculuyorsa) o hedef eksik sayilmaz, atlanir.
     """
     cozulen, eksik = [], []
     for h in poz["hedefler"]:
@@ -83,10 +117,13 @@ def hedefleri_coz(poz, canli):
             if not adaylar:
                 eksik.append(ad)
                 continue
-            gercek_ad, olculen = min(adaylar, key=lambda a: abs(a[1] - h["aci"]))
+            sec = max if canli.get("kameraya_donuk") else min
+            gercek_ad, olculen = sec(adaylar, key=lambda a: abs(a[1] - h["aci"]))
         else:
             gercek_ad, olculen = ad, canli.get(ad)
             if olculen is None:
+                if _karsi_taraf_olculuyor(ad, poz, canli):
+                    continue   # yalniz bu taraf gizli: gorunen taraf degerlendirilir, kadraj uyarisi verilmez
                 eksik.append(ad)
                 continue
         cozulen.append({

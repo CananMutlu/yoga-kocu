@@ -40,7 +40,7 @@ from canli_deneme import EKLEM_NOKTASI, OTURUM_RENK, ascii_yap, satirlari_yaz
 from gecikme import istatistik
 from hatalar import ReferansHatasi
 from kadraj import KadrajRehberi, kadraj_mesaji_uret, sorunlu_noktalar
-from karsilastirma import anahtar_poz_bul, karsilastir, profil_oku
+from karsilastirma import anahtar_poz_bul, kameraya_donuk_mu, karsilastir, profil_oku
 from poz_oturumu import PozOturumu
 from referans_isleyici import acilari_cikar, profil_yaz
 
@@ -351,6 +351,7 @@ def main():
                 xy = [(n.x * gen, n.y * yuk) for n in nokta]
                 gorunurluk = [n.visibility for n in nokta]
                 canli = yumusatici.ekle(hesapla_acilar(xy, gorunurluk))
+                canli["kameraya_donuk"] = kameraya_donuk_mu(xy, gorunurluk)   # iki kol/bacak birden denetlensin
                 karsilastirma = karsilastir(canli, profil, t)
                 noktalar = noktalar_listesi(nokta)
             else:
