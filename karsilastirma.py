@@ -122,8 +122,11 @@ def hedefleri_coz(poz, canli):
         else:
             gercek_ad, olculen = ad, canli.get(ad)
             if olculen is None:
-                if _karsi_taraf_olculuyor(ad, poz, canli):
-                    continue   # yalniz bu taraf gizli: gorunen taraf degerlendirilir, kadraj uyarisi verilmez
+                # Yalniz bu taraf gizli: YAN durusta arka taraf dogal olarak gizlenir, gorunen taraf
+                # degerlendirilir. Kullanici kameraya ONDEN bakiyorsa gizli eklem kadraj disidir:
+                # atlanirsa ne hata ne uyari verilir (canli test, ayakta esneme videosu); kadraj uyarisi verilir.
+                if canli.get("kameraya_donuk") is not True and _karsi_taraf_olculuyor(ad, poz, canli):
+                    continue
                 eksik.append(ad)
                 continue
         cozulen.append({
@@ -168,9 +171,52 @@ def hatalari_bul(cozulen):
     return hatalar
 
 
-def karsilastir(canli, profil, t, pay_sn=ZAMAN_PAYI_SN, benzerlik_esigi=None):
-    """Canli acilari t anina denk gelen anahtar pozla karsilastirir (bkz. modul aciklamasi)."""
+# Kullanici egitmene bakarak onu AYNA gibi taklit eder: egitmen sag kolunu kaldirinca kullanici
+# cogunlukla sol kolunu kaldirir. Bu yuzden poz hem oldugu gibi hem sag/sol degistirilmis haliyle
+# karsilastirilir, kullaniciya yakin olan secilir; mesajlar kullanicinin kendi tarafini soyler.
+# Tarafin onemli oldugu bir derste False yapilabilir (hocaya soru #18).
+AYNA_KABUL = True
+
+
+def _taraf_cevir(ad):
+    if ad.startswith("sag_"):
+        return "sol_" + ad[4:]
+    if ad.startswith("sol_"):
+        return "sag_" + ad[4:]
+    return ad
+
+
+def ayna_poz(poz):
+    """Pozun sag/sol degistirilmis hali (ayna taklidi)."""
+    return {**poz, "hedefler": [{**h, "eklem": _taraf_cevir(h["eklem"])} for h in poz["hedefler"]]}
+
+
+def _ortalama_fark(cozulen):
+    return sum(abs(c["olculen"] - c["hedef"]) for c in cozulen) / len(cozulen) if cozulen else float("inf")
+
+
+def _poz_coz(poz, canli, ayna):
+    """(cozulen, eksik, aynali_mi): ayna kabul ediliyorsa kullaniciya daha yakin olan taraf secilir.
+    Olculemeyen hedefi olmayan secenek once gelir; esitlikte (simetrik poz) oldugu gibi kalir."""
+    cozulen, eksik = hedefleri_coz(poz, canli)
+    if not ayna:
+        return cozulen, eksik, False
+    ayna_hali = ayna_poz(poz)
+    if ayna_hali["hedefler"] == poz["hedefler"]:
+        return cozulen, eksik, False
+    a_cozulen, a_eksik = hedefleri_coz(ayna_hali, canli)
+    duz = (bool(eksik), _ortalama_fark(cozulen))
+    ters = (bool(a_eksik), _ortalama_fark(a_cozulen))
+    if ters < duz:
+        return a_cozulen, a_eksik, True
+    return cozulen, eksik, False
+
+
+def karsilastir(canli, profil, t, pay_sn=ZAMAN_PAYI_SN, benzerlik_esigi=None, ayna=None):
+    """Canli acilari t anina denk gelen anahtar pozla karsilastirir (bkz. modul aciklamasi).
+    ayna: None = AYNA_KABUL ayari; sonuc["ayna"] kullanicinin pozu ayna taklidiyle yapip yapmadigi."""
     esik = BENZERLIK_ESIGI if benzerlik_esigi is None else benzerlik_esigi
+    ayna = AYNA_KABUL if ayna is None else ayna
 
     sonuc = {"durum": None, "anahtar_poz": None, "benzerlik": None, "hatalar": [], "eksik": []}
     if t is None:
@@ -183,7 +229,7 @@ def karsilastir(canli, profil, t, pay_sn=ZAMAN_PAYI_SN, benzerlik_esigi=None):
         return sonuc
     sonuc["anahtar_poz"] = sira
 
-    cozulen, eksik = hedefleri_coz(profil["anahtar_pozlar"][sira], canli)
+    cozulen, eksik, sonuc["ayna"] = _poz_coz(profil["anahtar_pozlar"][sira], canli, ayna)
     if eksik:
         sonuc["durum"] = "kadraja_gir"
         sonuc["eksik"] = eksik

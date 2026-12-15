@@ -106,6 +106,15 @@ def oynatma_ani():
     return t, time.monotonic() - alinma
 
 
+_pozlar = []   # poz basina sure modu: [{"sira", "baslangic_sn", "bitis_sn", "taninan_sn"}], /profil ile verilir
+
+
+def profil_ayarla(pozlar):
+    """kocu, istemcinin videoyu her pozda durdurabilmesi icin anahtar poz zamanlarini buraya yazar."""
+    with _kilit:
+        _pozlar[:] = [dict(p) for p in pozlar]
+
+
 OLCUM_CSV_YOLU = os.path.join(PROJE_KLASORU, "cikti", "gecikme_istemci.csv")  # E1
 _olcum = {}   # kocu'nun son kare zamanlari (E1); yalniz /durum?olc=1 ile disari verilir
 
@@ -149,6 +158,13 @@ def video():
     # conditional=True: tarayicinin Range isteklerine (206 Partial Content) cevap verir,
     # boylece video ileri/geri sarilabilir ve tamami inmeden oynamaya baslar.
     return send_file(VIDEO_YOLU, mimetype="video/mp4", conditional=True)
+
+
+@app.get("/profil")
+def profil():
+    """Anahtar pozlarin zamanlari ve taninan sure (poz basina sure modu). Goruntu/aci icermez."""
+    with _kilit:
+        return jsonify(pozlar=[dict(p) for p in _pozlar])
 
 
 @app.get("/durum")

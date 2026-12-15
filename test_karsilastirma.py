@@ -110,8 +110,8 @@ class KarsilastirmaTesti(unittest.TestCase):
 
     def test_hatalar_buyukten_kucuge(self):
         c = canli(sag_diz=125, sol_diz=100, govde_dikligi=40)  # farklar 25, -70, 30
-        # benzerlik kontrolu kapali: burada yalniz siralama sinaniyor
-        s = karsilastir(c, profil(), 15, benzerlik_esigi=0)
+        # benzerlik kontrolu ve ayna kabulu kapali: burada yalniz siralama sinaniyor
+        s = karsilastir(c, profil(), 15, benzerlik_esigi=0, ayna=False)
         self.assertEqual([h["eklem"] for h in s["hatalar"]], ["sol_diz", "govde_dikligi", "sag_diz"])
 
     def test_esit_farkta_sira_ada_gore_kararli(self):
@@ -193,6 +193,71 @@ class BenzerlikTesti(unittest.TestCase):
 
     def test_bos_liste(self):
         self.assertIsNone(benzerlik([]))
+
+
+class AynaTaklidiTesti(unittest.TestCase):
+    """Kullanici egitmeni ayna gibi taklit eder (egitmen sag dizini bukerse kullanici sol dizini)."""
+
+    def test_ayna_taklidi_dogru_sayilir(self):
+        s = karsilastir(canli(sag_diz=170, sol_diz=100, govde_dikligi=10), profil(), 15)
+        self.assertEqual(s["durum"], "dogru")
+        self.assertTrue(s["ayna"])
+
+    def test_ayni_taraf_da_dogru_sayilir(self):
+        s = karsilastir(canli(**DOGRU_1), profil(), 15)
+        self.assertEqual(s["durum"], "dogru")
+        self.assertFalse(s["ayna"])
+
+    def test_aynada_mesaj_kullanicinin_kendi_tarafini_soyler(self):
+        # ayna taklidi, ama kullanicinin SOL dizi yeterince bukulmemis (hedef 100, olculen 140)
+        s = karsilastir(canli(sag_diz=170, sol_diz=140, govde_dikligi=10), profil(), 15, benzerlik_esigi=0)
+        self.assertTrue(s["ayna"])
+        self.assertEqual([h["eklem"] for h in s["hatalar"]], ["sol_diz"])
+        self.assertEqual(s["hatalar"][0]["yon"], "azalt")
+
+    def test_ayna_kapaliyken_eski_davranis(self):
+        s = karsilastir(canli(sag_diz=170, sol_diz=100, govde_dikligi=10), profil(), 15,
+                        benzerlik_esigi=0, ayna=False)
+        self.assertEqual(s["durum"], "hata")
+        self.assertFalse(s["ayna"])
+
+    def test_tek_taraf_gizliyken_gorunen_tarafa_uyan_secilir(self):
+        # sol_diz gizli (yan durus): gorunen sag_diz duz hedefi (100) tutuyor, ayna hedefi (170) tutmuyor
+        s = karsilastir(canli(sag_diz=100, govde_dikligi=10), profil(), 15)
+        self.assertEqual(s["durum"], "dogru")
+        self.assertFalse(s["ayna"])
+
+    def test_iki_taraf_gizliyse_kadraja_gir(self):
+        s = karsilastir(canli(govde_dikligi=10), profil(), 15)
+        self.assertEqual(s["durum"], "kadraja_gir")
+
+    def test_tarafsiz_pozda_ayna_yok(self):
+        s = karsilastir(canli(sag_diz=90, sol_diz=90, sag_kalca=60, sol_kalca=60, govde_dikligi=100),
+                        profil(), 35, benzerlik_esigi=0)
+        self.assertFalse(s["ayna"])
+
+    def test_ayna_poz_taraflari_degistirir(self):
+        from karsilastirma import ayna_poz
+        p = profil()["anahtar_pozlar"][0]
+        self.assertEqual([h["eklem"] for h in ayna_poz(p)["hedefler"]], ["sol_diz", "sag_diz", "govde_dikligi"])
+        self.assertEqual([h["eklem"] for h in p["hedefler"]], ["sag_diz", "sol_diz", "govde_dikligi"])  # asil degismez
+
+
+class OndenGizliEklemTesti(unittest.TestCase):
+    """Kullanici kameraya onden bakarken bir eklem kadraj disindaysa sessizce atlanmaz."""
+
+    def test_onden_tek_taraf_gizliyse_kadraja_gir(self):
+        s = karsilastir(canli(sag_diz=100, govde_dikligi=10, kameraya_donuk=True), profil(), 15)
+        self.assertEqual(s["durum"], "kadraja_gir")
+        self.assertIn("sol_diz", s["eksik"])
+
+    def test_yandan_tek_taraf_gizliyse_eskisi_gibi_atlanir(self):
+        s = karsilastir(canli(sag_diz=100, govde_dikligi=10, kameraya_donuk=False), profil(), 15)
+        self.assertEqual(s["durum"], "dogru")
+
+    def test_onden_ayna_taklidinde_de_kadraja_gir(self):
+        s = karsilastir(canli(sol_diz=100, govde_dikligi=10, kameraya_donuk=True), profil(), 15)
+        self.assertEqual(s["durum"], "kadraja_gir")
 
 
 if __name__ == "__main__":

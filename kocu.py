@@ -41,7 +41,7 @@ from gecikme import istatistik
 from hatalar import ReferansHatasi
 from kadraj import KadrajRehberi, kadraj_mesaji_uret, sorunlu_noktalar
 from karsilastirma import anahtar_poz_bul, kameraya_donuk_mu, karsilastir, profil_oku
-from poz_oturumu import PozOturumu
+from poz_oturumu import PozOturumu, taninan_sure
 from referans_isleyici import acilari_cikar, profil_yaz
 
 MODEL = "pose_landmarker_lite.task"
@@ -138,6 +138,13 @@ def performans_kaydet(yol, satir):
         if yeni:
             yazici.writeheader()
         yazici.writerow({k: satir[k] for k in PERFORMANS_SUTUNLARI})
+
+
+def poz_zamanlari(profil):
+    """/profil icin: her anahtar pozun zamani ve kullaniciya taninan sure (poz basina sure modu)."""
+    return [{"sira": i, "baslangic_sn": p["baslangic_sn"], "bitis_sn": p["bitis_sn"],
+             "taninan_sn": taninan_sure(p["bitis_sn"] - p["baslangic_sn"])}
+            for i, p in enumerate(profil["anahtar_pozlar"])]
 
 
 def kisi_yok_sonucu(profil, t):
@@ -272,6 +279,7 @@ def main():
         sys.exit(1)
     fps_kaynak = (kamera.get(cv2.CAP_PROP_FPS) or 24.0) if video_mu else 30.0
 
+    sunucu.profil_ayarla(poz_zamanlari(profil))   # istemci videoyu her pozda durdurup sure tanir
     sunucuyu_baslat(s.port)
     ip = sunucu.yerel_ip()
     print("=" * 60)

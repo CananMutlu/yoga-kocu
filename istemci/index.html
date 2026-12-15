@@ -58,6 +58,13 @@
               background: var(--serit); font-size: 1.05rem; display: none; font-variant-numeric: tabular-nums; }
   #baglantiUyari { position: absolute; top: 0; left: 0; right: 0; padding: 12px; z-index: 4;
                    background: rgba(200, 90, 0, .94); text-align: center; font-size: 1.3rem; display: none; }
+  /* Poz basina sure: video pozda durur, kullaniciya taninan sure geri sayilir */
+  #pozSure { position: absolute; top: 64px; right: 12px; padding: 8px 14px; border-radius: 10px; z-index: 2;
+             background: rgba(0, 0, 0, .7); font-size: 1.3rem; font-variant-numeric: tabular-nums; display: none; }
+  /* Gozluk ekrani yatay: cihaz dik tutuluyorsa uyari (yatay kilit tam ekranda Baslat'ta istenir) */
+  #yatayUyari { position: absolute; inset: 0; z-index: 7; display: none; align-items: center; justify-content: center;
+                padding: 24px; text-align: center; font-size: 1.4rem; background: #000; }
+  @media (orientation: portrait) { body.basladi #yatayUyari { display: flex; } }
   #izleyiciUyari { position: absolute; top: 0; left: 0; right: 0; padding: 10px; z-index: 3;
                    background: rgba(70, 70, 160, .94); text-align: center; font-size: 1.1rem; display: none; }
 </style>
@@ -72,6 +79,8 @@
   <div id="izleyiciUyari">Koç başka bir cihazdaki videoyu takip ediyor. Diğer sayfayı kapatın ya da burada Oynat'a basın.</div>
   <canvas id="iskelet"></canvas>
   <div id="altBilgi"></div>
+  <div id="pozSure"></div>
+  <div id="yatayUyari">Ekranı yatay çevirin (Beam Pro'da otomatik döndürmeyi açın).</div>
 
   <pre id="taniPanel"></pre>
 
@@ -110,13 +119,30 @@ function sureYaz(sn) {
 }
 
 // --- Oynatma (IG-18) ---
+// Gozluk ekrani yatay olsun: tam ekran + yatay kilit (Android tarayicilari kilidi yalniz tam ekranda
+// ve kullanici dokunusuyla verir). Desteklenmezse dik ekranda "yatay cevirin" uyarisi gorunur.
+async function yatayTamEkran() {
+  try {
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen)
+      await document.documentElement.requestFullscreen();
+  } catch (e) { console.warn("Tam ekran acilamadi:", e); }
+  try {
+    if (screen.orientation && screen.orientation.lock) await screen.orientation.lock("landscape");
+  } catch (e) { console.warn("Yatay kilit desteklenmiyor:", e); }
+}
+
 document.getElementById("baslatDugme").addEventListener("click", async () => {
   document.getElementById("baslat").style.display = "none";
+  document.body.classList.add("basladi");
+  await yatayTamEkran();
   sesiHazirla(); // ses de ancak kullanici dokunusuyla acilabilir
   try { await video.play(); } catch (e) { console.warn("Oynatma baslatilamadi:", e); }
 });
 
-oynatDugme.addEventListener("click", () => (video.paused ? video.play() : video.pause()));
+oynatDugme.addEventListener("click", () => {
+  if (video.paused) pozBeklemesiniBitir();   // kullanici pozu beklemeden gecmek isterse
+  video.paused ? video.play() : video.pause();
+});
 video.addEventListener("play",  () => (oynatDugme.textContent = "⏸ Duraklat"));
 video.addEventListener("pause", () => (oynatDugme.textContent = "▶ Oynat"));
 
@@ -127,6 +153,69 @@ video.addEventListener("timeupdate", () => {
 });
 zamanCubugu.addEventListener("input",  () => { surukleniyor = true; });
 zamanCubugu.addEventListener("change", () => { video.currentTime = Number(zamanCubugu.value); surukleniyor = false; });
+
+// --- Poz basina sure: video her anahtar pozun ortasinda durur, kullaniciya o poza ozel sure taninir ---
+// Koc video dururken de o pozla karsilastirmaya devam eder. Poz tamamlaninca (durum "bitis") ya da
+// taninan sure dolunca video kendiliginden devam eder. Kapatmak icin adres: ?bekleme=0
+const POZ_BEKLEME = new URLSearchParams(location.search).get("bekleme") !== "0";
+const BITIS_GOSTER_MS = 2500;   // poz bitince puan mesaji gorunsun diye video bu kadar sonra devam eder
+let pozlar = [];                // /profil: [{sira, baslangic_sn, bitis_sn, taninan_sn}]
+const beklenenPozlar = new Set();  // bu izlemede durulup gecilen pozlar (yeniden durulmaz)
+let bekleme = null;             // {sira, bitis_ms, devam_zamanlayici}
+
+async function profilAl() {
+  try {
+    const y = await fetch("/profil", { cache: "no-store" });
+    if (y.ok) pozlar = (await y.json()).pozlar || [];
+  } catch (e) { setTimeout(profilAl, 2000); }   // sunucu henuz acik degil: tekrar dene
+}
+if (POZ_BEKLEME) profilAl();
+
+function pozBeklemesiniBitir() {
+  if (!bekleme) return;
+  clearTimeout(bekleme.devam_zamanlayici);
+  bekleme = null;
+  document.getElementById("pozSure").style.display = "none";
+}
+
+function pozdaDevamEt() {
+  pozBeklemesiniBitir();
+  video.play().catch(() => {});
+}
+
+function pozBeklemeKontrol() {
+  const kutu = document.getElementById("pozSure");
+  if (bekleme) {
+    const kalan = Math.max(0, Math.ceil((bekleme.bitis_ms - performance.now()) / 1000));
+    kutu.textContent = "Poz " + (bekleme.sira + 1) + " · " + kalan + " sn";
+    if (kalan <= 0 && !bekleme.devam_zamanlayici) pozdaDevamEt();   // sure doldu
+    return;
+  }
+  if (!POZ_BEKLEME || !kontrolEden || video.paused || !pozlar.length) return;
+  const t = video.currentTime;
+  const poz = pozlar.find((p) => !beklenenPozlar.has(p.sira) &&
+                                 t >= (p.baslangic_sn + p.bitis_sn) / 2 && t < p.bitis_sn);
+  if (!poz) return;
+  beklenenPozlar.add(poz.sira);
+  video.pause();   // egitmen pozdayken durur; koc bu pozla karsilastirir
+  bekleme = { sira: poz.sira, bitis_ms: performance.now() + poz.taninan_sn * 1000, devam_zamanlayici: null };
+  kutu.style.display = "block";
+  pozBeklemeKontrol();
+}
+setInterval(pozBeklemeKontrol, 100);
+
+// Poz tamamlaninca (koc "bitis" der) puan mesaji okunsun, sonra video devam etsin
+function pozBitisiniIsle(d) {
+  if (!bekleme || bekleme.devam_zamanlayici || d.durum !== "bitis") return;
+  if (!d.poz || !d.poz.endsWith("#" + (bekleme.sira + 1))) return;
+  bekleme.devam_zamanlayici = setTimeout(pozdaDevamEt, BITIS_GOSTER_MS);
+}
+
+// Geri sarilirsa o noktadan sonraki pozlarda yine durulsun
+video.addEventListener("seeked", () => {
+  for (const p of pozlar) if (p.bitis_sn > video.currentTime) beklenenPozlar.delete(p.sira);
+  if (bekleme && video.currentTime < pozlar[bekleme.sira].baslangic_sn) pozBeklemesiniBitir();
+});
 
 // --- Sesli geri bildirim (IG-11, SCRUM-15) ---
 const SES_TEKRAR_MS = 6000; // ayni mesaj ekranda kaldikca bu surede bir yeniden okunur
@@ -439,6 +528,7 @@ async function durumSor() {
     const gecikme = Math.round(performance.now() - baslangic);
     const cizimBasi = performance.now();
     durumGoster(d);
+    pozBitisiniIsle(d);
     if (OLC) gecikmeOlc(d.olcum, gecikme, cizimBasi);
     baglantiGoster(true, "t=" + t + " gönderildi · " + gecikme + " ms");
     baglantiDurumunuIsle(true);

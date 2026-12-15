@@ -46,6 +46,24 @@ KADRAJ_MESAJI = "Kadraja gir"
 CSV_SUTUNLARI = ["tarih", "kod", "poz", "sure_sn", "puan", "hata_sayisi", "sonuc", "iptal_edilen"]
 
 
+HAZIRLANMA_SN = 5.0        # poz basina sure modunda pozu almak icin taninan ek sure (eğitmeni izle, yerles)
+
+
+def tutus_hedefi(uzunluk, tutus_hedef_sn=TUTUS_HEDEF_SN, isinma_sn=ISINMA_SN):
+    """Pozun videodaki uzunluguna gore dogru durusta kalinacak sure (sn).
+    Isinma suresi dusulur ki kisa pozlarda da hedefe ulasilabilsin; en az 1 sn."""
+    return round(min(tutus_hedef_sn, max(1.0, uzunluk - isinma_sn)), 1)
+
+
+def taninan_sure(uzunluk):
+    """Poz basina sure modu (istemci videoyu pozda durdurur): kullaniciya taninan toplam sure (sn).
+
+    Hareket suresine ozel: isinma + pozu alma payi + tutus hedefinin iki kati. Uzun pozda tutus
+    hedefi de uzun oldugundan daha cok sure taninir. Ornek (bugunku ayarlar): 2,5 sn'lik poz -> 9 sn,
+    4,6 sn'lik -> 12,2 sn, 8,9 sn'lik -> 17 sn."""
+    return round(ISINMA_SN + HAZIRLANMA_SN + 2 * tutus_hedefi(uzunluk), 1)
+
+
 def puan_hesapla(dogru_sn, aktif_sn):
     """0-100. DOGRU DURUSTA gecen sure / degerlendirilen sure.
 
@@ -128,8 +146,7 @@ class PozOturumu:
         self._giris = zaman
         poz = self.profil["anahtar_pozlar"][sira]
         uzunluk = poz["bitis_sn"] - poz["baslangic_sn"]
-        # Isinma suresi dusulur ki hedefe ulasilabilsin
-        self._hedef_sn = round(min(self._tutus_hedef_sn, max(1.0, uzunluk - self._isinma_sn)), 1)
+        self._hedef_sn = tutus_hedefi(uzunluk, self._tutus_hedef_sn, self._isinma_sn)
         self._poz_adi = self._poz_adi_yap(sira)
         self._puan = 0
         self._mesaj_metni = ""
