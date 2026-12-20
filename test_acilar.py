@@ -77,5 +77,33 @@ class YumusatmaTesti(unittest.TestCase):
         self.assertIsNone(y.ekle({"sol_diz": None})["sol_diz"])
 
 
+class UylukTesti(unittest.TestCase):
+    """Onden cekimde diz kaldirma: uylugun dikey boyu kisalir."""
+    def noktalar(self, sol_diz_y, sag_diz_y):
+        n = [(0.0, 0.0)] * 33
+        n[11], n[12], n[23], n[24] = (120, 100), (80, 100), (110, 200), (90, 200)
+        n[25], n[26] = (110, sol_diz_y), (90, sag_diz_y)
+        return n
+
+    def test_ayakta_iki_uyluk_da_sifir(self):
+        a = hesapla_acilar(self.noktalar(280, 280))
+        self.assertEqual((a["sol_uyluk"], a["sag_uyluk"]), (0, 0))
+
+    def test_kaldirilan_diz(self):
+        a = hesapla_acilar(self.noktalar(280, 200))
+        self.assertAlmostEqual(a["sag_uyluk"], 90)
+        self.assertEqual(a["sol_uyluk"], 0)
+        self.assertAlmostEqual(hesapla_acilar(self.noktalar(220, 280))["sol_uyluk"], 67.5)
+
+    def test_oturan_kiside_iki_uyluk_da_kalkik(self):
+        a = hesapla_acilar(self.noktalar(205, 205))
+        self.assertGreater(min(a["sol_uyluk"], a["sag_uyluk"]), 75)
+
+    def test_diz_gorunmuyorsa_yok(self):
+        g = [1.0] * 33
+        g[26] = 0.1
+        self.assertIsNone(hesapla_acilar(self.noktalar(280, 200), g)["sag_uyluk"])
+
+
 if __name__ == "__main__":
     unittest.main()

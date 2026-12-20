@@ -161,7 +161,7 @@ class MesajSirasiTesti(unittest.TestCase):
         o.adim(0.0, sonuc("hata", hatalar=UC_HATA))
         c = o.adim(0.1, sonuc("dogru"))
         self.assertEqual(c["durum"], TUTUS)
-        self.assertEqual(c["mesaj"], "")
+        self.assertEqual(c["mesaj"], "Güzel, böyle kal")
         self.assertEqual(c["hatali_eklemler"], [])
 
 

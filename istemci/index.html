@@ -18,6 +18,12 @@
   html, body { margin: 0; height: 100%; background: #000; color: var(--yazi);
                font-family: system-ui, sans-serif; overflow: hidden; }
   #sahne { position: relative; width: 100%; height: 100%; }
+  /* Beam Pro'nun ekrani gozlukten daha genis (yaklasik 20:9). Tam ekran uygulama gozluge aktarilirken
+     sag ve sol kesiliyordu. Her sey ortadaki 16:9 alana sigdirilir; yanlardaki siyah gozlukte saydam gorunur. */
+  @media (min-aspect-ratio: 17/9) { #sahne { width: calc(100vh * 16 / 9); margin: 0 auto; } }
+  /* Beam Pro uygulamasinda gozlukte kenarlar disarida kaliyordu: tum sahne cerceve gibi kucultulur
+     (tarayicidaki pencere gibi). Oran adresle degisir: ?cerceve=0.85 */
+  body.cerceveli #sahne { transform: scale(var(--cerceve, .8)); transform-origin: center; }
   video { width: 100%; height: 100%; object-fit: contain; background: #000; }
 
   /* Ust serit: koc mesaji ve sirasi (or. 1/3) */
@@ -25,11 +31,16 @@
                 background: var(--serit); font-size: 1.4rem; text-align: center; display: none; }
   #mesajSerit .sira { color: var(--soluk); font-size: 1rem; margin-left: 8px; }
 
-  /* Baslat ekrani: tarayicilar sesli videoyu kullanici dokunmadan baslatmaz */
-  #baslat { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-            background: #000; }
-  #baslat button { font-size: 1.6rem; padding: 16px 40px; border-radius: 12px; border: 0;
-                   background: #2a7; color: #fff; cursor: pointer; }
+  /* Karsilama (E6): gozlugu takan kisi hicbir yere dokunmaz; kadraja girince video baslar */
+  #karsilama { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center;
+               justify-content: center; gap: 4vh; padding: 5vh 8vw; text-align: center; background: #000; }
+  #karsilama h1 { margin: 0; font-size: clamp(1.8rem, 6vw, 4rem); }
+  #karsilama p { margin: 0; font-size: clamp(1.1rem, 3vw, 2rem); line-height: 1.4; max-width: 26em; }
+  #karsilamaMesaj { min-height: 1.4em; font-weight: 600; color: #6e9; }
+  body:not(.karsilama) #karsilama { display: none; }
+  body.karsilama :is(#mesajSerit, #altBilgi, #pozSure, #duraklatildi, #ozetKart) { display: none !important; }
+  #cubuk { transition: opacity .3s; }
+  body:not(.dokunuldu) #cubuk { opacity: 0; pointer-events: none; }   /* yalniz dokununca birkac saniye gorunur */
 
   /* Alt cubuk: oynat/duraklat ve baglanti bilgisi */
   #cubuk { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 12px;
@@ -59,17 +70,36 @@
   #baglantiUyari { position: absolute; top: 0; left: 0; right: 0; padding: 12px; z-index: 4;
                    background: rgba(200, 90, 0, .94); text-align: center; font-size: 1.3rem; display: none; }
   /* Poz basina sure: video pozda durur, kullaniciya taninan sure geri sayilir */
-  #pozSure { position: absolute; top: 64px; right: 12px; padding: 8px 14px; border-radius: 10px; z-index: 2;
+  #pozSure { position: absolute; top: 64px; left: 12px; padding: 8px 14px; border-radius: 10px; z-index: 2;
              background: rgba(0, 0, 0, .7); font-size: 1.3rem; font-variant-numeric: tabular-nums; display: none; }
-  /* Gozluk ekrani yatay: cihaz dik tutuluyorsa uyari (yatay kilit tam ekranda Baslat'ta istenir) */
+  /* Gozluk ekrani yatay: cihaz dik tutuluyorsa uyari (yatay kilit tam ekranda, ilk dokunusta istenir) */
   #yatayUyari { position: absolute; inset: 0; z-index: 7; display: none; align-items: center; justify-content: center;
                 padding: 24px; text-align: center; font-size: 1.4rem; background: #000; }
-  @media (orientation: portrait) { body.basladi #yatayUyari { display: flex; } }
+  @media (orientation: portrait) { #yatayUyari { display: flex; } }
+  /* Tutus geri sayimi: kac saniye daha tutulacak + dolan cubuk */
+  #tutusCubuk { height: 6px; margin-top: 6px; border-radius: 3px; background: rgba(255,255,255,.2); overflow: hidden; }
+  #tutusDolu { height: 100%; width: 0; background: var(--iyi); transition: width .25s linear; }
+  /* Poz tamamlaninca buyuk yesil onay */
+  #onay { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center;
+          pointer-events: none; opacity: 0; transition: opacity .25s; }
+  #onay span { font-size: min(30vh, 22vw); color: var(--iyi); text-shadow: 0 0 30px rgba(60,220,90,.7); }
+  #onay.goster { opacity: 1; }
+  /* Kisi kameradan cikinca ders duraklar */
+  #duraklatildi { position: absolute; inset: 0; z-index: 3; display: none; flex-direction: column; gap: 2vh;
+                  align-items: center; justify-content: center; text-align: center; padding: 5vh 8vw;
+                  background: rgba(0,0,0,.75); font-size: clamp(1.2rem, 3vw, 2rem); }
+  #duraklatildi b { font-size: clamp(1.6rem, 5vw, 3.2rem); }
+  /* Ders sonu ozeti */
+  #ozetKart { position: absolute; inset: 0; z-index: 3; display: none; flex-direction: column; gap: 3vh;
+              align-items: center; justify-content: center; text-align: center; background: rgba(0,0,0,.85); }
+  #ozetKart h1 { margin: 0; font-size: clamp(1.8rem, 6vw, 4rem); }
+  #ozetKart p { margin: 0; font-size: clamp(1.2rem, 3.5vw, 2.4rem); }
+  #ozetKart .buyuk { color: var(--iyi); font-weight: 700; }
   #izleyiciUyari { position: absolute; top: 0; left: 0; right: 0; padding: 10px; z-index: 3;
                    background: rgba(70, 70, 160, .94); text-align: center; font-size: 1.1rem; display: none; }
 </style>
 </head>
-<body>
+<body class="karsilama">
 <div id="sahne">
   <video id="video" src="/video" preload="auto" playsinline></video>
 
@@ -80,11 +110,22 @@
   <canvas id="iskelet"></canvas>
   <div id="altBilgi"></div>
   <div id="pozSure"></div>
+  <div id="onay"><span>✓</span></div>
+  <div id="duraklatildi"><b>Ders duraklatıldı</b><span>Devam etmek için kameranın karşısına geç</span></div>
+  <div id="ozetKart">
+    <h1>Ders bitti 🎉</h1>
+    <p id="ozetTamam"></p>
+    <p id="ozetPuan"></p>
+  </div>
   <div id="yatayUyari">Ekranı yatay çevirin (Beam Pro'da otomatik döndürmeyi açın).</div>
 
   <pre id="taniPanel"></pre>
 
-  <div id="baslat"><button id="baslatDugme">Başlat</button></div>
+  <div id="karsilama">
+    <h1>Hoş geldiniz</h1>
+    <p>Eğitmenin yaptığı hareketleri siz de yapın. Koç sizi izler ve yardımcı olur. Hiçbir yere dokunmanız gerekmez.</p>
+    <p id="karsilamaMesaj"></p>
+  </div>
 
   <div id="cubuk">
     <button id="oynatDugme">▶ Oynat</button>
@@ -105,6 +146,54 @@ const video = document.getElementById("video");
 const oynatDugme = document.getElementById("oynatDugme");
 const zamanCubugu = document.getElementById("zamanCubugu");
 
+// Beam Pro uygulamasinda (android/) acildiysa dolu; tarayicida undefined. Uygulamada dokunmadan ses vardir.
+const UYGULAMA = window.YogaUygulama;
+{
+  const oran = Number(new URLSearchParams(location.search).get("cerceve"));
+  if (UYGULAMA || oran) {
+    document.body.classList.add("cerceveli");
+    if (oran > 0.3 && oran <= 1) document.body.style.setProperty("--cerceve", oran);
+  }
+}
+
+// --- Dayaniklilik (T19): pil, isi, dusen kare, takilma ve ag suresi 5 sn'de bir sunucuya yazilir ---
+let sarmaSayisi = 0;        // sunucu sarmayi esitleme farki saymasin
+function sar(t) {           // "seeking" olayi gec gelir; arada giden bildirim fark sayilmasin diye sayac hemen artar
+  sarmaSayisi++;
+  sonSarmaMs = performance.now();
+  video.currentTime = t;
+}
+let takilma = 0, takilmaMs = 0, takilmaBasi = null, sonSarmaMs = -1e9, rttler = [];
+for (const olay of ["seeking", "loadstart"])
+  video.addEventListener(olay, () => { sarmaSayisi++; sonSarmaMs = performance.now(); takilmaBasi = null; });
+video.addEventListener("waiting", () => {   // oynarken veri bitti; sarma ve ilk acilis takilma sayilmaz
+  if (video.paused || video.seeking || video.currentTime < 0.1 || performance.now() - sonSarmaMs < 1000) return;
+  takilma++;
+  takilmaBasi = performance.now();
+});
+for (const olay of ["playing", "pause"])
+  video.addEventListener(olay, () => {
+    if (takilmaBasi !== null) takilmaMs += performance.now() - takilmaBasi;
+    takilmaBasi = null;
+  });
+
+function saglikGonder() {
+  const kalite = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : {};
+  let cihaz = {};
+  try { if (UYGULAMA && UYGULAMA.cihaz) cihaz = JSON.parse(UYGULAMA.cihaz()); } catch (e) { console.warn("Cihaz bilgisi yok:", e); }
+  const sure = takilmaMs + (takilmaBasi === null ? 0 : performance.now() - takilmaBasi);
+  const paket = { ...cihaz, istemci: ISTEMCI_KIMLIK, kare: kalite.totalVideoFrames, dusen: kalite.droppedVideoFrames,
+                  takilma, takilma_sn: sure / 1000,
+                  gen: innerWidth, yuk: innerHeight, dpr: devicePixelRatio, ekran_gen: screen.width, ekran_yuk: screen.height,
+                  olcek: window.visualViewport ? visualViewport.scale : null,
+                  rtt_ort: rttler.length ? rttler.reduce((a, b) => a + b, 0) / rttler.length : null,
+                  rtt_maks: rttler.length ? Math.max(...rttler) : null };
+  rttler = [];
+  fetch("/saglik", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(paket) })
+    .catch(() => {});       // kopmayi zaten durumSor bildirir
+}
+setInterval(saglikGonder, 5000);
+
 let istekSuruyor = false;   // onceki istek bitmeden yenisi gonderilmez (istekler ust uste binmez)
 // T12: sayfa kimligi. Ayni anda birden cok sayfa aciksa koc yalniz birinin (kontrol eden) videosunu
 // takip eder; digerleri "izleyici" olur, uyari gosterir ve sesli okumaz (iki cihaz ayni anda konusmasin).
@@ -122,6 +211,7 @@ function sureYaz(sn) {
 // Gozluk ekrani yatay olsun: tam ekran + yatay kilit (Android tarayicilari kilidi yalniz tam ekranda
 // ve kullanici dokunusuyla verir). Desteklenmezse dik ekranda "yatay cevirin" uyarisi gorunur.
 async function yatayTamEkran() {
+  if (UYGULAMA) return;   // uygulama zaten tam ekran ve yatay
   try {
     if (!document.fullscreenElement && document.documentElement.requestFullscreen)
       await document.documentElement.requestFullscreen();
@@ -131,17 +221,62 @@ async function yatayTamEkran() {
   } catch (e) { console.warn("Yatay kilit desteklenmiyor:", e); }
 }
 
-document.getElementById("baslatDugme").addEventListener("click", async () => {
-  document.getElementById("baslat").style.display = "none";
-  document.body.classList.add("basladi");
-  await yatayTamEkran();
-  sesiHazirla(); // ses de ancak kullanici dokunusuyla acilabilir
-  try { await video.play(); } catch (e) { console.warn("Oynatma baslatilamadi:", e); }
-});
+// Tarayici, ekrana bir kez dokunulmadan ses ve tam ekran vermez. Dokunmak zorunlu degil: dokunulmadiysa
+// video sessiz oynar ve koc mesajlarini bilgisayardaki panel okur. Kurulumu yapan kisi ekranin herhangi
+// bir yerine bir kez dokunursa ses ve tam ekran bu sayfa kapanana kadar acik kalir.
+let sesIzni = !!UYGULAMA;
+let cubukZamanlayici = null;
+
+document.addEventListener("click", () => {
+  document.body.classList.add("dokunuldu");
+  clearTimeout(cubukZamanlayici);
+  cubukZamanlayici = setTimeout(() => document.body.classList.remove("dokunuldu"), 5000);
+  yatayTamEkran();
+  if (sesIzni) return;
+  sesIzni = true;
+  video.muted = false;
+  sesiHazirla();
+}, true);
+
+// Oynamasi istenen video duraksiz kalirsa (cozucu hazir degil, sistem duraklatti) kendiliginden yeniden denenir:
+// gozlugu takan kisi hicbir yere dokunmamali.
+let oynasin = false, oynatmaDenemesi = 0;
+video.addEventListener("playing", () => { oynatmaDenemesi = 0; });
+function duraklat() { oynasin = false; video.pause(); }
+setInterval(() => {
+  if (!oynasin || !video.paused || video.ended || oynatmaDenemesi >= 10) return;
+  oynatmaDenemesi++;
+  if (video.error) {          // hatadan sonra play() yetmez: video kaldigi yerden yeniden yuklenir
+    const t = video.currentTime;
+    video.load();
+    sar(t);
+  }
+  videoyuOynat();
+}, 2000);
+
+async function videoyuOynat() {
+  oynasin = true;
+  document.body.classList.remove("karsilama");
+  video.muted = !sesIzni;
+  try { await video.play(); } catch (e) {
+    if (e.name !== "NotAllowedError") { console.warn("Oynatma baslatilamadi:", e); return; }
+    video.muted = true;
+    video.play().catch((e2) => console.warn("Sessiz de oynatilamadi:", e2));
+  }
+}
+
+function karsilamayaDon() {
+  otomatikDuraklatmayiBirak();
+  pozBeklemesiniBitir();
+  duraklat();
+  sar(0);
+  document.body.classList.add("karsilama");
+}
 
 oynatDugme.addEventListener("click", () => {
+  otomatikDuraklatmayiBirak();
   if (video.paused) pozBeklemesiniBitir();   // kullanici pozu beklemeden gecmek isterse
-  video.paused ? video.play() : video.pause();
+  video.paused ? videoyuOynat() : duraklat();
 });
 video.addEventListener("play",  () => (oynatDugme.textContent = "⏸ Duraklat"));
 video.addEventListener("pause", () => (oynatDugme.textContent = "▶ Oynat"));
@@ -152,7 +287,7 @@ video.addEventListener("timeupdate", () => {
   document.getElementById("zaman").textContent = sureYaz(video.currentTime) + " / " + sureYaz(video.duration);
 });
 zamanCubugu.addEventListener("input",  () => { surukleniyor = true; });
-zamanCubugu.addEventListener("change", () => { video.currentTime = Number(zamanCubugu.value); surukleniyor = false; });
+zamanCubugu.addEventListener("change", () => { sar(Number(zamanCubugu.value)); surukleniyor = false; });
 
 // --- Poz basina sure: video her anahtar pozun ortasinda durur, kullaniciya o poza ozel sure taninir ---
 // Koc video dururken de o pozla karsilastirmaya devam eder. Poz tamamlaninca (durum "bitis") ya da
@@ -171,7 +306,9 @@ async function profilAl() {
 }
 if (POZ_BEKLEME) profilAl();
 
+let kisiVar = true, donmaKalanMs = null;   // koc kamerada kisiyi goruyor mu; yokken kalan sure
 function pozBeklemesiniBitir() {
+  donmaKalanMs = null;
   if (!bekleme) return;
   clearTimeout(bekleme.devam_zamanlayici);
   bekleme = null;
@@ -180,15 +317,20 @@ function pozBeklemesiniBitir() {
 
 function pozdaDevamEt() {
   pozBeklemesiniBitir();
-  video.play().catch(() => {});
+  videoyuOynat();
 }
 
 function pozBeklemeKontrol() {
   const kutu = document.getElementById("pozSure");
   if (bekleme) {
-    const kalan = Math.max(0, Math.ceil((bekleme.bitis_ms - performance.now()) / 1000));
-    kutu.textContent = "Poz " + (bekleme.sira + 1) + " · " + kalan + " sn";
-    if (kalan <= 0 && !bekleme.devam_zamanlayici) pozdaDevamEt();   // sure doldu
+    const simdi = performance.now();
+    if (!kisiVar || otoDurdu) {          // kisi kamerada yokken pozun suresi islemez (geri donunce kaldigi yerden)
+      if (donmaKalanMs === null) donmaKalanMs = Math.max(0, bekleme.bitis_ms - simdi);
+      bekleme.bitis_ms = simdi + donmaKalanMs;
+    } else donmaKalanMs = null;
+    const kalan = Math.max(0, Math.ceil((bekleme.bitis_ms - simdi) / 1000));
+    kutu.textContent = "Poz " + (bekleme.sira + 1) + " · kalan süre " + kalan + " sn";
+    if (kalan <= 0 && !bekleme.devam_zamanlayici && donmaKalanMs === null) pozdaDevamEt();   // sure doldu
     return;
   }
   if (!POZ_BEKLEME || !kontrolEden || video.paused || !pozlar.length) return;
@@ -197,7 +339,7 @@ function pozBeklemeKontrol() {
                                  t >= (p.baslangic_sn + p.bitis_sn) / 2 && t < p.bitis_sn);
   if (!poz) return;
   beklenenPozlar.add(poz.sira);
-  video.pause();   // egitmen pozdayken durur; koc bu pozla karsilastirir
+  duraklat();   // egitmen pozdayken durur; koc bu pozla karsilastirir
   bekleme = { sira: poz.sira, bitis_ms: performance.now() + poz.taninan_sn * 1000, devam_zamanlayici: null };
   kutu.style.display = "block";
   pozBeklemeKontrol();
@@ -233,6 +375,7 @@ function turkceSes() {
 function sesBilgisiGuncelle() {
   // Cihazda Turkce ses yoksa kullanici bunu gorebilsin (Beam Pro'da denenmeli)
   const bilgi = document.getElementById("sesBilgi");
+  if (UYGULAMA) { bilgi.textContent = UYGULAMA.sesVar() ? "" : "Türkçe ses yok"; return; }
   if (!("speechSynthesis" in window)) bilgi.textContent = "ses desteklenmiyor";
   else bilgi.textContent = turkceSes() ? "" : "Türkçe ses yok";
 }
@@ -248,16 +391,22 @@ if ("speechSynthesis" in window) speechSynthesis.addEventListener("voiceschanged
 sesDugme.addEventListener("click", () => {
   sesAcik = !sesAcik;
   sesDugme.textContent = sesAcik ? "🔊 Ses" : "🔇 Sessiz";
-  if (!sesAcik && "speechSynthesis" in window) speechSynthesis.cancel();
+  if (!sesAcik && UYGULAMA) UYGULAMA.sustur();
+  else if (!sesAcik && "speechSynthesis" in window) speechSynthesis.cancel();
 });
 
-function sesliOku(metin) {
+// Bu sayfa simdi konusabilir mi? Konusamiyorsa mesajlari bilgisayardaki panel okur.
+const sesCikabilir = () => sesIzni && (UYGULAMA ? UYGULAMA.sesVar() : "speechSynthesis" in window);
+let sesBilgisayarda = false;   // panelde "sesi bu bilgisayardan ver" secildi: burada okunmaz
+
+function sesliOku(metin, tekrarla = true) {
   if (!metin) { sonOkunan = ""; return; } // mesaj kalkti: ayni mesaj sonra yine okunabilsin
-  if (!sesAcik || !kontrolEden || !("speechSynthesis" in window)) return;
+  if (!sesAcik || !kontrolEden || !sesIzni || sesBilgisayarda || !sesCikabilir()) return;
   const simdi = performance.now();
-  if (metin === sonOkunan && simdi - sonOkumaZamani < SES_TEKRAR_MS) return; // ayni mesaj, tekrar etme
+  if (metin === sonOkunan && (!tekrarla || simdi - sonOkumaZamani < SES_TEKRAR_MS)) return; // ayni mesaj, tekrar etme
   sonOkunan = metin;
   sonOkumaZamani = simdi;
+  if (UYGULAMA) { UYGULAMA.konus(metin); return; }
   speechSynthesis.cancel(); // eski okuma bitmeden yenisi baslarsa ust uste binmesin
   const konusma = new SpeechSynthesisUtterance(metin);
   konusma.lang = "tr-TR";
@@ -341,7 +490,8 @@ function baglantiGoster(bagli, metin) {
 const IS_BAGLANTILARI = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[27,31],[24,26],[26,28],[28,32]];
 const GOVDE_BAGLANTILARI = [[11,12],[11,23],[12,24],[23,24]];
 const EKLEM_NOKTASI = { sol_omuz: 11, sag_omuz: 12, sol_dirsek: 13, sag_dirsek: 14,
-                        sol_kalca: 23, sag_kalca: 24, sol_diz: 25, sag_diz: 26 };
+                        sol_kalca: 23, sag_kalca: 24, sol_diz: 25, sag_diz: 26,
+                        sol_uyluk: 25, sag_uyluk: 26 };
 const GORUNURLUK_ESIGI = 0.5;
 
 function iskeletCiz(noktalar, hataliEklemler, dogru = false, deneme = 0) {
@@ -399,25 +549,41 @@ function altBilgiGoster(d) {
   const kutu = document.getElementById("altBilgi");
   if (!d.poz) { kutu.style.display = "none"; return; }
   const no = d.poz.split("#").pop();
-  kutu.textContent = "Poz " + no + " · Tutuş " + d.tutus_sn.toFixed(1) + "/" + d.hedef_sn.toFixed(1) + " sn · Puan " + d.puan;
+  // Geri sayim: pozu dogru tutarak kac saniye daha kaldi (yalniz dogru tutulan sure sayilir)
+  const kalan = Math.max(0, Math.ceil(d.hedef_sn - d.tutus_sn - 1e-6));
+  const metin = d.durum === "bitis" ? "Poz " + no + " · Puan " + d.puan
+                                     : "Poz " + no + " · " + kalan + " sn daha tut · Puan " + d.puan;
+  kutu.innerHTML = "";
+  kutu.append(metin);
+  if (d.durum !== "bitis" && d.hedef_sn > 0) {
+    const cubuk = document.createElement("div"), dolu = document.createElement("div");
+    cubuk.id = "tutusCubuk"; dolu.id = "tutusDolu";
+    dolu.style.width = Math.min(100, 100 * d.tutus_sn / d.hedef_sn) + "%";
+    cubuk.append(dolu);
+    kutu.append(cubuk);
+  }
   kutu.style.display = "block";
 }
 
-// Dogru tutusta koc mesaj gondermez (sesli onay yok; hocaya soru #17). Yalniz gorsel onay:
-// yesil serit + yesil iskelet. Bu metin sesliOku'ya gitmez, okunmaz.
+// Dogru tutusta gorsel onay: yesil serit + yesil iskelet. Bu metin okunmaz. Koc yalniz duzeltmeden
+// sonra kisa bir ovgu ve son 3 saniyede geri sayim gonderir (E3); onlar okunur.
 const DOGRU_METNI = "Doğru ✓";
 
 // Bu mesajlar ekranda gosterilir ama sesli okunmaz: kullanici kadraja girmeye ugrasirken
 // kisa pozlar art arda atlanir ve her biri sesli soylenince kadraj uyarisinin ustune biner.
-const SESSIZ_MESAJLAR = new Set(["Poz atlandı"]);   // mesaj_uret.bitis_mesaji_uret ile ayni metin
+// Karsilamada kimse yokken de bos odaya konusulmaz.
+const SESSIZ_MESAJLAR = new Set(["Poz atlandı", "Kameranın karşısına geç"]);   // mesaj_uret ve karsilama.py ile ayni metin
 
 function durumGoster(d) {
-  sesliOku(SESSIZ_MESAJLAR.has(d.mesaj) ? "" : d.mesaj);
+  sesBilgisayarda = d.ses_bilgisayar === true;
+  if (!otoDurdu)   // ders duraklatildiyken koc mesajlari okunmaz ("Ders duraklatıldı" kesilmesin)
+    sesliOku(SESSIZ_MESAJLAR.has(d.mesaj) ? "" : d.mesaj, d.durum === "duzeltme" || d.durum === "kadraj_kontrolu");
+  if (document.body.classList.contains("karsilama")) document.getElementById("karsilamaMesaj").textContent = d.mesaj;
   const serit = document.getElementById("mesajSerit");
   serit.className = d.durum;                     // duruma gore renk (duzeltme, tutus, bitis, kadraj)
   const dogru = d.durum === "tutus";
   if (d.mesaj || dogru) {
-    document.getElementById("mesaj").textContent = d.mesaj || DOGRU_METNI;
+    document.getElementById("mesaj").textContent = /^[0-9]$/.test(d.mesaj) ? DOGRU_METNI + "  " + d.mesaj : d.mesaj || DOGRU_METNI;
     document.getElementById("sira").textContent = d.mesaj && d.toplam_hata > 0 ? d.sira + "/" + d.toplam_hata : "";
     serit.style.display = "block";
   } else {
@@ -427,7 +593,87 @@ function durumGoster(d) {
   iskeletCiz(d.noktalar, d.hatali_eklemler || [], dogru);
 }
 
+// --- Poz tamamlaninca onay, kisi ayrilinca duraklatma, ders sonu ozeti ---
+// Koc /durum yanitinda (yalniz bu sayfa gibi kimlik gonderenlere) "kisi" ve "ozet" yollar.
+let sesBaglami = null;
+function zilCal() {              // kisa iki notali "aferin" sesi
+  if (!sesAcik || !kontrolEden || !sesIzni) return;
+  try {
+    sesBaglami = sesBaglami || new (window.AudioContext || window.webkitAudioContext)();
+    if (sesBaglami.state === "suspended") sesBaglami.resume();
+    const t0 = sesBaglami.currentTime;
+    for (const [frekans, bas] of [[660, 0], [990, 0.14]]) {
+      const osc = sesBaglami.createOscillator(), kazanc = sesBaglami.createGain();
+      osc.type = "sine"; osc.frequency.value = frekans;
+      kazanc.gain.setValueAtTime(0.0001, t0 + bas);
+      kazanc.gain.exponentialRampToValueAtTime(0.35, t0 + bas + 0.02);
+      kazanc.gain.exponentialRampToValueAtTime(0.0001, t0 + bas + 0.35);
+      osc.connect(kazanc).connect(sesBaglami.destination);
+      osc.start(t0 + bas); osc.stop(t0 + bas + 0.4);
+    }
+  } catch (e) { console.warn("Zil calinamadi:", e); }
+}
+
+let sonTamamlama = null, onayZamanlayici = null;
+function onayGoster() {
+  const onay = document.getElementById("onay");
+  onay.classList.add("goster");
+  clearTimeout(onayZamanlayici);
+  onayZamanlayici = setTimeout(() => onay.classList.remove("goster"), 1500);
+  zilCal();
+}
+
+const KISI_YOK_MS = 3000;        // kisi bu kadar suredir kamerada yoksa ders duraklar (kisa kayiplar sayilmaz)
+let kisiYokBasi = null;
+let otoDurdu = null;             // {oynuyordu}: kisi ayrildigi icin durduruldu
+function otomatikDuraklat() {
+  otoDurdu = { oynuyordu: oynasin };
+  if (bekleme && bekleme.devam_zamanlayici) { clearTimeout(bekleme.devam_zamanlayici); bekleme.devam_zamanlayici = null; }
+  duraklat();
+  document.getElementById("duraklatildi").style.display = "flex";
+  sesliOku("Ders duraklatıldı. Devam etmek için kameranın karşısına geç.", false);
+}
+function otomatikDuraklatmayiBirak() {
+  otoDurdu = null;
+  document.getElementById("duraklatildi").style.display = "none";
+}
+function otomatikDevam() {
+  const o = otoDurdu;
+  otomatikDuraklatmayiBirak();
+  sesliOku("Devam ediyoruz", false);
+  if (o.oynuyordu) videoyuOynat();   // poz beklemesindeyse geri sayim kaldigi yerden surer
+}
+function kisiDurumunuIsle(d) {
+  if (typeof d.kisi !== "boolean") return;     // eski koc
+  kisiVar = d.kisi || !kontrolEden;
+  const simdi = performance.now();
+  if (d.kisi) {
+    kisiYokBasi = null;
+    if (otoDurdu) otomatikDevam();
+    return;
+  }
+  if (kisiYokBasi === null) kisiYokBasi = simdi;
+  const dersSuruyor = kontrolEden && !document.body.classList.contains("karsilama") && !video.ended &&
+                      (oynasin || bekleme);
+  if (!otoDurdu && dersSuruyor && simdi - kisiYokBasi >= KISI_YOK_MS) otomatikDuraklat();
+}
+
+function ozetiIsle(d) {
+  const o = d.ozet;
+  if (!o) return;
+  if (sonTamamlama !== null && o.tamamlama > sonTamamlama) onayGoster();
+  sonTamamlama = o.tamamlama;
+  const kart = document.getElementById("ozetKart");
+  if (!video.ended) { kart.style.display = "none"; return; }
+  document.getElementById("ozetTamam").innerHTML = o.toplam
+    ? "Tamamlanan poz: <span class='buyuk'>" + o.tamamlanan + " / " + o.toplam + "</span>" : "";
+  document.getElementById("ozetPuan").innerHTML = o.ortalama === null ? "Teşekkürler!"
+    : "Ortalama puan: <span class='buyuk'>" + o.ortalama + "</span>";
+  kart.style.display = "flex";
+}
+
 // --- Baglanti kopmasi (IG-12): kullaniciyi uyar, gelince otomatik devam ---
+const YENIDEN_ARAMA_ESIGI = 16;   // uygulamada: bu kadar hatadan sonra koc agda yeniden aranir (adresi degismis olabilir)
 const KOPMA_ESIGI = 5;       // art arda bu kadar istek basarisiz olursa "koptu" sayilir (~1.5-3 sn; aralik 250 ms'ye inince 3'ten 5'e cikarildi)
 let ardArdaHata = 0;
 let baglantiKoptu = false;
@@ -446,6 +692,7 @@ function baglantiDurumunuIsle(basarili) {
     uyari.style.display = "block";
     sesliOku("Bağlantı koptu");
   }
+  if (!basarili && UYGULAMA && ardArdaHata === YENIDEN_ARAMA_ESIGI) UYGULAMA.yenidenAra();
 }
 
 // --- Gecikme olcumu (E1, yalniz ?olc=1): kare -> gozlukte gorunme suresini parcalara ayirir ---
@@ -509,6 +756,40 @@ function gecikmeOlc(o, rttMs, cizimBasi) {
   if (rafSaglikli === true && document.visibilityState === "visible") requestAnimationFrame(olc); else olc();
 }
 
+// --- Bilgisayardan kumanda (AG-01): komutlar /durum yanitinda gelir ---
+let videoSurum = null;      // sunucunun video surumu; degisirse (baska video secildi) video yeniden yuklenir
+let sonKumanda = null;      // gorulen son komut numarasi; null = sayfa yeni acildi, eski komutlar istenmez
+
+function kumandaUygula(k) {
+  otomatikDuraklatmayiBirak();   // panelden gelen komut otomatik duraklatmanin onune gecer
+  if (k.komut === "karsila") { karsilamayaDon(); return; }
+  pozBeklemesiniBitir();    // duraklat da geri sayimi keser: video o pozda, suresiz durur
+  if (k.komut === "duraklat") { duraklat(); return; }
+  if (k.t !== undefined) sar(Math.min(k.t + (k.komut === "poz" ? 0.05 : 0), video.duration || k.t));
+  if (k.komut === "oynat" || k.komut === "poz") videoyuOynat();
+}
+
+function kumandalariIsle(d) {
+  if (d.video_surum === undefined) return;   // eski sunucu
+  if (videoSurum === null) videoSurum = d.video_surum;
+  else if (videoSurum !== d.video_surum) {   // video degisti ya da koc yeniden baslatildi
+    videoSurum = d.video_surum;
+    sonKumanda = d.kumanda_no;
+    otomatikDuraklatmayiBirak();
+    sonTamamlama = null;
+    pozBeklemesiniBitir();
+    beklenenPozlar.clear();
+    pozlar = [];
+    oynasin = false;
+    if (POZ_BEKLEME) profilAl();
+    video.src = "/video?s=" + videoSurum;
+    document.body.classList.add("karsilama");
+    return;
+  }
+  for (const k of d.kumandalar || []) kumandaUygula(k);
+  sonKumanda = d.kumanda_no;
+}
+
 async function durumSor() {
   if (istekSuruyor) return;
   istekSuruyor = true;
@@ -520,15 +801,26 @@ async function durumSor() {
     // oynuyor=1/0: video oynuyor mu (sunucu t + gecen sure tahminini yalniz oynarken yapar)
     const oynuyor = video.paused ? 0 : 1;
     const yanit = await fetch("/durum?t=" + t + "&oynuyor=" + oynuyor + "&istemci=" + ISTEMCI_KIMLIK +
+                              "&karsilama=" + (document.body.classList.contains("karsilama") ? 1 : 0) +
+                              "&bitti=" + (video.ended ? 1 : 0) +
+                              "&sarma=" + sarmaSayisi +
+                              "&ses=" + (sesCikabilir() ? 1 : 0) +
+                              (videoSurum !== null ? "&video=" + videoSurum : "") +
+                              (sonKumanda !== null ? "&kumanda=" + sonKumanda : "") +
+                              (bekleme ? "&kalan=" + Math.max(0, (bekleme.bitis_ms - performance.now()) / 1000).toFixed(1) : "") +
                               (OLC ? "&olc=1" : ""), { cache: "no-store", signal: iptal.signal });
     if (!yanit.ok) throw new Error("HTTP " + yanit.status);
     const d = await yanit.json();
     kontrolEden = d.kontrol !== false;   // alan yoksa (eski sunucu) kontrol eden sayilir
     document.getElementById("izleyiciUyari").style.display = kontrolEden ? "none" : "block";
     const gecikme = Math.round(performance.now() - baslangic);
+    rttler.push(gecikme);
     const cizimBasi = performance.now();
     durumGoster(d);
     pozBitisiniIsle(d);
+    kumandalariIsle(d);
+    ozetiIsle(d);
+    kisiDurumunuIsle(d);
     if (OLC) gecikmeOlc(d.olcum, gecikme, cizimBasi);
     baglantiGoster(true, "t=" + t + " gönderildi · " + gecikme + " ms");
     baglantiDurumunuIsle(true);

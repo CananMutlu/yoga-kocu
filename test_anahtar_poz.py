@@ -223,5 +223,42 @@ class DogrulamaTesti(unittest.TestCase):
             profil_dogrula(p)
 
 
+class UylukHedefiTesti(unittest.TestCase):
+    def hedefler(self, sag, donuk):
+        kareler = kareler_yap(*[seri(("sabit", 3, d)) for d in (177, 174, 0)])
+        for k in kareler:
+            k["acilar"].update(sol_uyluk=0.0, sag_uyluk=sag, kameraya_donuk=donuk)
+        return {h["eklem"]: h["aci"] for h in profil_olustur(kareler, FPS, "v.mp4")["anahtar_pozlar"][0]["hedefler"]}
+
+    def test_onden_diz_kaldirma_hedef_olur(self):
+        h = self.hedefler(67.0, True)
+        self.assertEqual((h["sag_uyluk"], h["sol_uyluk"]), (67.0, 0.0))
+
+    def test_ayakta_ya_da_yandan_hedef_olmaz(self):
+        for sag, donuk in ((5.0, True), (67.0, False), (67.0, None)):
+            self.assertNotIn("sag_uyluk", self.hedefler(sag, donuk))
+
+    def test_ayakta_durustan_diz_kaldirmaya_gecis_ayri_poz(self):
+        kareler = kareler_yap(*[seri(("sabit", 6, d)) for d in (177, 174, 0)])
+        for i, k in enumerate(kareler):
+            k["acilar"].update(sol_uyluk=0.0, sag_uyluk=0.0 if i < 3 * FPS else 67.0, kameraya_donuk=True)
+        self.assertEqual(len(profil_olustur(kareler, FPS, "v.mp4")["anahtar_pozlar"]), 2)
+
+    def test_hareketsiz_duran_diz_kaldirmayi_gecemez(self):
+        from karsilastirma import karsilastir
+        from mesaj_uret import hata_mesaji_uret
+        kareler = kareler_yap(*[seri(("sabit", 3, d)) for d in (177, 174, 0)])
+        for k in kareler:
+            k["acilar"].update(sol_uyluk=0.0, sag_uyluk=67.0, kameraya_donuk=True)
+        profil = profil_olustur(kareler, FPS, "v.mp4")
+        canli = dict(kareler[0]["acilar"])
+        self.assertEqual(karsilastir(canli, profil, 1.5)["durum"], "dogru")
+        self.assertEqual(karsilastir({**canli, "sol_uyluk": 67.0, "sag_uyluk": 0.0}, profil, 1.5)["durum"], "dogru")  # ayna
+        self.assertEqual(karsilastir({**canli, "sag_uyluk": 25.0}, profil, 1.5)["durum"], "dogru")   # kaba olcum
+        self.assertEqual(karsilastir({**canli, "sag_uyluk": 13.0}, profil, 1.5)["durum"], "hata")
+        s = karsilastir({**canli, "sag_uyluk": 3.0}, profil, 1.5)
+        self.assertEqual(hata_mesaji_uret(s["hatalar"][0]), "Sağ dizini daha fazla kaldır")
+
+
 if __name__ == "__main__":
     unittest.main()

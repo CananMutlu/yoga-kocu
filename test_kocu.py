@@ -35,6 +35,18 @@ class OynatmaTahminiTesti(unittest.TestCase):
         self.assertTrue(bagli and oynuyor)
         self.assertAlmostEqual(t, 10.6)
 
+    def test_takilan_video_tahmini_geri_dusurmez(self):
+        o = OynatmaTahmini()
+        self.assertAlmostEqual(o.guncelle(100.0, 2.1, 0.5, True)[0], 2.6)    # video takildi, tahmin ileri tasti
+        self.assertAlmostEqual(o.guncelle(100.1, 2.2, 0.0, True)[0], 2.6)    # poz siniri 2.25'in altina dusmez
+        self.assertAlmostEqual(o.guncelle(100.7, 2.7, 0.1, True)[0], 2.8)    # gercek t yetisince surer
+        self.assertAlmostEqual(o.guncelle(101.0, 2.5, 0.0, False)[0], 2.5)   # durunca bildirilen an gecerlidir
+
+    def test_gercek_geri_sarma_gorulur(self):
+        o = OynatmaTahmini()
+        o.guncelle(100.0, 30.0, 0.2, True)
+        self.assertAlmostEqual(o.guncelle(100.2, 5.0, 0.0, True)[0], 5.0)
+
     def test_duraklatilinca_t_aynen_kalir(self):
         o = OynatmaTahmini()
         o.guncelle(100.0, 10.0, 0.0)

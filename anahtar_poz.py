@@ -29,6 +29,14 @@ BIRLESTIRME_FARKI = 12.0      # ortak hedeflerin hepsi bu kadar derece icinde is
 
 EKLEM_TURLERI = ("dirsek", "omuz", "kalca", "diz")
 
+# Uyluk kalkisi (acilar.uyluk_kalkisi) yalniz ONDEN cekimde ve diz gercekten kaldirildiysa hedef olur:
+# yandan cekimde kalca/diz acilari yeterlidir.
+UYLUK = ("sol_uyluk", "sag_uyluk")
+UYLUK_ESIGI = 30.0
+# Canlida "diz kalkik mi" denetlenir, ne kadar kalktigi degil: one gelen dizin yeri goruntuden kaba
+# kestiriliyor. Ornek videoda ayni kalkik diz 25-78, basilan bacak 0-13 olculdu; sinir arada.
+UYLUK_KALKIK = 20.0
+
 
 def bosluk_doldur(degerler, fps, max_sn=BOSLUK_SN):
     """Iki gecerli deger arasindaki kisa None bosluklarini dogrusal doldurur.
@@ -143,6 +151,14 @@ def hedefleri_cikar(ham, i, j, tolerans=VARSAYILAN_TOLERANS):
         oran, aci = _oran_ve_medyan(ham["govde_dikligi"], i, j)
         if oran >= HEDEF_MIN_GORUNURLUK:
             hedefler.append(hedef("govde_dikligi", oran, aci))
+
+    uyluk = {ad: _oran_ve_medyan(ham[ad], i, j) for ad in UYLUK if ad in ham}
+    if (len(uyluk) == 2 and all(oran >= HEDEF_MIN_GORUNURLUK for oran, _ in uyluk.values())
+            and max(aci for _, aci in uyluk.values()) >= UYLUK_ESIGI):
+        for ad, (oran, aci) in uyluk.items():
+            h = hedef(ad, oran, aci)
+            h["tolerans"] = round(aci - UYLUK_KALKIK, 1) if aci >= UYLUK_ESIGI else UYLUK_KALKIK
+            hedefler.append(h)
     return hedefler
 
 
@@ -153,6 +169,8 @@ def _ayni_poz(hedefler_a, hedefler_b):
     ortak = a.keys() & b.keys()
     if len(ortak) < MIN_KONTROL_ACISI:
         return False
+    if any(abs(a.get(ad, 0) - b.get(ad, 0)) > UYLUK_ESIGI / 2 for ad in UYLUK):
+        return False      # hedefte yoksa diz kaldirilmamistir (0): ayakta durus ile diz kaldirma ayri pozdur
     return all(abs(a[ad] - b[ad]) <= BIRLESTIRME_FARKI for ad in ortak)
 
 
@@ -177,14 +195,16 @@ def bolumleri_birlestir(bolumler, ham, fps):
 
 
 def profil_olustur(kareler, fps, video_adi):
-    """kareler: [{'t': sn, 'acilar': {...} ya da None}] -> profil sozlugu."""
+    """kareler: [{'t': sn, 'acilar': {...} ya da None}] -> profil sozlugu.
+    acilar["kameraya_donuk"] True degilse uyluk kalkisi o karede kullanilmaz."""
     ornek = next((k["acilar"] for k in kareler if k["acilar"]), None)
     if ornek is None:
         raise ReferansHatasi("Videoda kisi gorunmuyor.")
 
     ham = {
-        ad: [k["acilar"][ad] if k["acilar"] else None for k in kareler]
-        for ad in ornek
+        ad: [k["acilar"][ad] if k["acilar"] and (ad not in UYLUK or k["acilar"].get("kameraya_donuk")) else None
+             for k in kareler]
+        for ad in ornek if ad != "kameraya_donuk"
     }
     dolu = {ad: bosluk_doldur(seri, fps) for ad, seri in ham.items()}
 

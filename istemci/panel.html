@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yoga Koçu: kumanda paneli</title>
+<!--
+  Bilgisayardan kumanda paneli (rapor AG-01). Yalniz kocun calistigi bilgisayarda acilir.
+  - Komutlar POST /kumanda ile sunucuya gider; gozluk sayfasi onlari /durum yanitinda alir (~0,25 sn).
+  - Soldaki video sessiz bir onizlemedir: gozlugun bildirdigi ani izler, gozlugu etkilemez.
+  - Kamera goruntusu tarayiciya gonderilmez; kullanicinin durusu iskelet olarak cizilir.
+-->
+<style>
+  :root { --zemin: #f4f6f5; --kart: #fff; --yazi: #1b2420; --soluk: #5c6a64; --cizgi: #d7dedb;
+          --ana: #1c7a55; --ana-yazi: #fff; --iyi: #1c7a55; --orta: #9a6200; --kotu: #b3261e; }
+  @media (prefers-color-scheme: dark) {
+    :root { --zemin: #121715; --kart: #1c2320; --yazi: #e8eeeb; --soluk: #9caba4; --cizgi: #34403b;
+            --ana: #2f9e72; --ana-yazi: #06120d; --iyi: #54c596; --orta: #e5ad4a; --kotu: #ff8a80; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--zemin); color: var(--yazi); font: 16px/1.45 system-ui, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 16px; display: grid; gap: 16px;
+         grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
+  header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline; }
+  h1 { font-size: 1.3rem; margin: 0; }
+  h2 { font-size: 1rem; margin: 0 0 10px; }
+  section { background: var(--kart); border: 1px solid var(--cizgi); border-radius: 12px; padding: 16px; min-width: 0; }
+  .sutun { display: grid; gap: 16px; min-width: 0; }
+  .soluk { color: var(--soluk); }
+  .iyi { color: var(--iyi); } .orta { color: var(--orta); } .kotu { color: var(--kotu); }
+  #uyari { grid-column: 1 / -1; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--orta);
+           background: var(--kart); }
+  #onizleme { width: 100%; height: 300px; background: #000; border-radius: 8px; object-fit: contain; display: block; }
+  button, select, input[type=text] { font: inherit; min-height: 42px; border-radius: 8px; border: 1px solid var(--cizgi);
+           background: var(--kart); color: var(--yazi); padding: 6px 14px; }
+  button { cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--ana); }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid var(--ana); outline-offset: 2px; }
+  button:disabled, select:disabled, input:disabled { opacity: .45; cursor: not-allowed; }
+  button.ana { background: var(--ana); border-color: var(--ana); color: var(--ana-yazi); font-weight: 600; min-width: 150px; }
+  .satir { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .satir + .satir, #pozlar { margin-top: 12px; }
+  #konum { flex: 1; min-width: 120px; accent-color: var(--ana); }
+  #zaman { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #pozlar button[aria-current=true] { border-color: var(--ana); border-width: 2px; font-weight: 600; }
+  #mesaj { font-size: 1.5rem; font-weight: 600; min-height: 2.4em; line-height: 1.2; margin: 0; overflow-wrap: anywhere; }
+  #ayrinti { margin: 8px 0 12px; min-height: 1.45em; }
+  #iskelet { width: 100%; background: #000; border-radius: 8px; display: block; }
+  .secenek { display: flex; gap: 8px; align-items: center; min-height: 40px; margin-top: 8px; cursor: pointer; }
+  .secenek input { width: 18px; height: 18px; accent-color: var(--ana); flex: none; }
+  .tablo { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--cizgi); }
+  th { font-weight: 500; color: var(--soluk); }
+  .sag { text-align: right; padding-right: 0; }
+  [hidden] { display: none !important; }
+  @media (max-width: 800px) { main { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Kumanda paneli</h1>
+    <span id="baglanti" class="soluk">Bağlanıyor…</span>
+    <span class="soluk">Beam Pro adresi: <strong id="adres"></strong></span>
+  </header>
+  <div id="uyari" role="status" hidden></div>
+
+  <div class="sutun">
+    <section aria-label="Video kontrolü">
+      <video id="onizleme" muted playsinline preload="auto" aria-label="Gözlükte oynayan videonun sessiz önizlemesi"></video>
+      <div class="satir" style="margin-top:12px">
+        <input id="konum" class="kumanda" type="range" min="0" max="0" step="0.1" value="0" aria-label="Videoda konum">
+        <span id="zaman">0:00 / 0:00</span>
+      </div>
+      <div class="satir">
+        <button id="oynat" class="ana kumanda">Oynat</button>
+        <button id="tekrar" class="kumanda">Bu pozu tekrarla</button>
+        <button id="basa" class="kumanda">Başa sar</button>
+      </div>
+      <div id="pozlar" class="satir" role="group" aria-label="Poza git"></div>
+    </section>
+    <section>
+      <h2>Bu oturumun pozları</h2>
+      <p id="kayitYok" class="soluk" style="margin:0">Henüz tamamlanan poz yok.</p>
+      <div class="tablo"><table id="kayitTablo" hidden>
+        <thead><tr><th>Poz</th><th>Sonuç</th><th class="sag">Süre</th><th class="sag">Puan</th></tr></thead>
+        <tbody id="kayitlar"></tbody>
+      </table></div>
+    </section>
+  </div>
+
+  <div class="sutun">
+    <section>
+      <h2>Koç şu an ne diyor?</h2>
+      <p id="mesaj" aria-live="polite"></p>
+      <p id="ayrinti" class="soluk"></p>
+      <canvas id="iskelet" width="640" height="360" aria-label="Kullanıcının iskeleti"></canvas>
+      <label class="secenek"><input type="checkbox" id="ses_bilgisayar"> Koçun sesini bu bilgisayardan ver</label>
+      <p id="sesNot" class="soluk" style="margin:4px 0 0" hidden></p>
+    </section>
+    <section>
+      <h2>Video seç</h2>
+      <div class="satir">
+        <select id="videolar" aria-label="Eğitim videosu" style="flex:1;min-width:0"></select>
+        <button id="videoDugme">Bu videoya geç</button>
+      </div>
+      <p class="soluk" style="margin:10px 0 0">Yeni video için dosyayı <strong>videolar</strong> klasörüne kopyalayın.</p>
+    </section>
+    <section>
+      <h2>Yeni kişi</h2>
+      <form id="oturumForm" class="satir">
+        <label for="kod">Takma kod</label>
+        <input id="kod" type="text" maxlength="20" pattern="[A-Za-z0-9_\-]+" required style="width:120px"
+               title="Harf, rakam, - ya da _ (kişisel ad yazmayın)">
+        <button>Yeni kişiye geç</button>
+      </form>
+      <p class="soluk" style="margin:8px 0 0">Puanlar sıfırlanır ve gözlükte karşılama ekranı açılır.</p>
+      <label class="secenek"><input type="checkbox" id="otomatik"> Kişi kadraja girince kendiliğinden başlat</label>
+      <div class="satir"><button id="kapat">Koçu kapat</button></div>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const onizleme = $("onizleme"), konum = $("konum");
+const DURUM_ADI = { hazirlik: "Hazırlık", poz_bekleniyor: "Poz bekleniyor", kadraj_kontrolu: "Kadraj kontrolü",
+                    duzeltme: "Düzeltme", tutus: "Doğru ✓", bitis: "Poz bitti" };
+const DURUM_RENGI = { kadraj_kontrolu: "orta", duzeltme: "kotu", tutus: "iyi", bitis: "iyi" };
+const SONUC_ADI = { tamamlandi: "Tamamlandı", sure_doldu: "Süre doldu", atlandi: "Atlandı" };
+// MediaPipe govde baglantilari (yuz ve parmaklar haric)
+const KEMIKLER = [[11,12],[11,23],[12,24],[23,24],[11,13],[13,15],[12,14],[14,16],[23,25],[25,27],[24,26],[26,28]];
+let son = null, surum = null, kapatildi = false, suruklenen = false, hataMesaji = "", pozAnahtari = "", videoAnahtari = "";
+
+const sureYaz = (sn) => isFinite(sn) && sn >= 0 ? Math.floor(sn / 60) + ":" + String(Math.floor(sn % 60)).padStart(2, "0") : "0:00";
+
+async function komut(govde) {
+  try {
+    const y = await fetch("/kumanda", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(govde) });
+    hataMesaji = y.ok ? "" : "Komut gönderilemedi: " + ((await y.json().catch(() => ({}))).hata || "HTTP " + y.status);
+    return y.ok;
+  } catch (e) { hataMesaji = "Komut gönderilemedi: koç çalışmıyor."; return false; }
+}
+
+// Geri sayimda video zaten duraklatilmis gorunur; dugme o zaman geri sayimi durdurur
+const geriSayimda = () => !!son && son.gozluk.kalan !== null;
+const oynatDuraklat = () => komut({ komut: geriSayimda() || (son && son.gozluk.oynuyor) ? "duraklat" : "oynat" });
+
+// Videonun o anki pozu; iki pozun arasindaysa en son gecilen
+function etkinPoz() {
+  if (!son || son.gozluk.t === null) return -1;
+  return son.pozlar.reduce((e, p) => p.baslangic_sn <= son.gozluk.t + 0.1 ? p.sira : e, -1);
+}
+
+$("oynat").onclick = oynatDuraklat;
+$("basa").onclick = () => komut({ komut: "git", t: 0 });
+$("tekrar").onclick = () => komut({ komut: "poz", sira: etkinPoz() });
+$("videoDugme").onclick = () => komut({ komut: "video", ad: $("videolar").value });
+$("oturumForm").onsubmit = (o) => { o.preventDefault(); komut({ komut: "oturum", kod: $("kod").value }); };
+for (const ad of ["otomatik", "ses_bilgisayar"]) $(ad).onchange = (o) => komut({ komut: "ayar", ad, deger: o.target.checked });
+$("kapat").onclick = async () => {
+  if (confirm("Koç kapatılsın mı? Kayıtlar saklanır.") && await komut({ komut: "kapat" })) kapatildi = true;
+};
+konum.oninput = () => { suruklenen = true; $("zaman").textContent = sureYaz(+konum.value) + " / " + sureYaz(onizleme.duration); };
+konum.onchange = () => { komut({ komut: "git", t: +konum.value }); setTimeout(() => (suruklenen = false), 600); };
+onizleme.onloadedmetadata = () => (konum.max = onizleme.duration);
+document.addEventListener("keydown", (o) => {   // bosluk: oynat/duraklat (yazi alani ve dugmeler haric)
+  if (o.code !== "Space" || o.repeat || o.target.closest("button, input, select") || $("oynat").disabled) return;
+  o.preventDefault(); oynatDuraklat();
+});
+
+// --- Koc sesi: ayar aciksa ya da gozluk sayfasi henuz sese izin almadiysa (ekrana dokunulmadi) burada okunur ---
+const SESSIZ_MESAJLAR = new Set(["Poz atlandı", "Kameranın karşısına geç"]);   // index.html ile ayni
+const SES_TEKRAR_MS = 6000;
+let sonOkunan = "", sonOkumaZamani = 0;
+const turkceSes = () => "speechSynthesis" in window ? speechSynthesis.getVoices().find((v) => /^tr/i.test(v.lang)) : null;
+const sesBurada = (d) => d.ayar.ses_bilgisayar || (d.gozluk.bagli && d.gozluk.ses === false);
+
+function sesliOku(d) {
+  const metin = sesBurada(d) && !SESSIZ_MESAJLAR.has(d.koc.mesaj) ? d.koc.mesaj : "";
+  if (!metin) { sonOkunan = ""; return; }
+  const simdi = performance.now(), tekrarla = ["duzeltme", "kadraj_kontrolu"].includes(d.koc.durum);
+  if (!navigator.userActivation.hasBeenActive || !("speechSynthesis" in window)) return;
+  if (metin === sonOkunan && (!tekrarla || simdi - sonOkumaZamani < SES_TEKRAR_MS)) return;
+  sonOkunan = metin; sonOkumaZamani = simdi;
+  speechSynthesis.cancel();
+  const k = new SpeechSynthesisUtterance(metin);
+  k.lang = "tr-TR";
+  if (turkceSes()) k.voice = turkceSes();
+  speechSynthesis.speak(k);
+}
+
+function sesNotu(d) {
+  if (!sesBurada(d)) return "";
+  if (!navigator.userActivation.hasBeenActive) return "Sesin çıkması için bu sayfada bir yere tıklayın.";
+  if (!turkceSes()) return "Bu tarayıcıda Türkçe ses yok. Paneli Microsoft Edge ile açın.";
+  return d.ayar.ses_bilgisayar ? "" : "Gözlük ekranına hiç dokunulmadığı için ses buradan veriliyor.";
+}
+
+function iskeletCiz(noktalar, dogru) {
+  const c = $("iskelet"), x = c.getContext("2d");
+  x.clearRect(0, 0, c.width, c.height);
+  if (!noktalar || noktalar.length < 33) {
+    x.fillStyle = "#aaa"; x.font = "22px system-ui"; x.textAlign = "center";
+    x.fillText("Kamerada kimse görünmüyor", c.width / 2, c.height / 2);
+    return;
+  }
+  x.lineWidth = 6; x.lineCap = "round"; x.strokeStyle = dogru ? "#3c6" : "#ddd";
+  for (const [a, b] of KEMIKLER) {
+    const p = noktalar[a], q = noktalar[b];
+    if (Math.min(p[3], q[3]) < 0.5) continue;
+    x.beginPath(); x.moveTo(p[0] * c.width, p[1] * c.height); x.lineTo(q[0] * c.width, q[1] * c.height); x.stroke();
+  }
+  const bas = noktalar[0];
+  if (bas[3] >= 0.5) { x.beginPath(); x.arc(bas[0] * c.width, bas[1] * c.height, 14, 0, 7); x.stroke(); }
+}
+
+function onizlemeyiEsle(g) {
+  if (g.t === null || onizleme.readyState < 1) return;
+  const hedef = Math.min(g.t, onizleme.duration || g.t), fark = Math.abs(onizleme.currentTime - hedef);
+  const oynasin = g.bagli && g.oynuyor === true;
+  if (fark > (oynasin ? 0.7 : 0.15) && !onizleme.seeking) onizleme.currentTime = hedef;
+  if (oynasin && onizleme.paused) onizleme.play().catch(() => {});
+  if (!oynasin && !onizleme.paused) onizleme.pause();
+}
+
+function pozDugmeleri(d) {
+  const anahtar = d.video_surum + ":" + d.pozlar.length;
+  if (anahtar !== pozAnahtari) {
+    pozAnahtari = anahtar;
+    $("pozlar").replaceChildren(...d.pozlar.map((p) => {
+      const b = document.createElement("button");
+      b.className = "kumanda"; b.textContent = "Poz " + (p.sira + 1);
+      b.title = sureYaz(p.baslangic_sn) + " – " + sureYaz(p.bitis_sn);
+      b.onclick = () => komut({ komut: "poz", sira: p.sira });
+      return b;
+    }));
+  }
+  const etkin = etkinPoz();
+  [...$("pozlar").children].forEach((b, i) => b.setAttribute("aria-current", i === etkin));
+}
+
+function kayitlariYaz(kayitlar) {
+  $("kayitYok").hidden = kayitlar.length > 0;
+  $("kayitTablo").hidden = !kayitlar.length;
+  $("kayitlar").replaceChildren(...[...kayitlar].reverse().map((k) => {
+    const tr = document.createElement("tr");
+    [k.poz.split("#").pop(), SONUC_ADI[k.sonuc] || k.sonuc, k.sure_sn + " sn", k.sonuc === "atlandi" ? "–" : k.puan].forEach((m, i) => {
+      const td = document.createElement("td"); td.textContent = m; if (i > 1) td.className = "sag"; tr.append(td);
+    });
+    return tr;
+  }));
+}
+
+function goster(d) {
+  const g = d.gozluk, k = d.koc;
+  if (surum !== d.video_surum) { surum = d.video_surum; onizleme.src = "/video?s=" + surum; }
+  const videolar = d.videolar.join("|") + "#" + d.video;
+  if (videolar !== videoAnahtari) {
+    videoAnahtari = videolar;
+    $("videolar").replaceChildren(...d.videolar.map((v) => new Option(v + (v === d.video ? " (seçili)" : ""), v, false, v === d.video)));
+  }
+  if (!$("kod").dataset.dolu) { $("kod").value = d.kod; $("kod").dataset.dolu = 1; }
+  $("adres").textContent = d.adres;
+
+  $("baglanti").textContent = !g.bagli ? "Gözlük bağlı değil" :
+    g.karsilama ? "Gözlük bağlı, karşılama ekranı açık" :
+    g.bitti ? "Gözlük bağlı, video bitti" :
+    g.kalan !== null ? "Gözlük bağlı, pozda bekliyor: " + Math.ceil(g.kalan) + " sn" :
+    g.oynuyor ? "Gözlük bağlı, video oynuyor" : "Gözlük bağlı, video duruyor";
+  $("baglanti").className = g.bagli ? "iyi" : "kotu";
+  $("oynat").textContent = geriSayimda() ? "Süreyi durdur" : g.oynuyor ? "Duraklat" : "Oynat";
+  if (!suruklenen) {
+    konum.value = g.t || 0;
+    $("zaman").textContent = sureYaz(g.t || 0) + " / " + sureYaz(onizleme.duration);
+  }
+  onizlemeyiEsle(g);
+  pozDugmeleri(d);
+
+  const mesaj = k.mesaj || DURUM_ADI[k.durum] || k.durum;
+  if ($("mesaj").textContent !== mesaj) $("mesaj").textContent = mesaj;   // ekran okuyucu yalniz degisince okusun
+  $("mesaj").className = mesaj === "Poz atlandı" ? "" : DURUM_RENGI[k.durum] || "";
+  $("ayrinti").textContent = k.poz ? "Poz " + k.poz.split("#").pop() + " · Tutuş " + k.tutus_sn.toFixed(1) + "/" +
+    k.hedef_sn.toFixed(1) + " sn · Puan " + k.puan : "";
+  iskeletCiz(k.noktalar, k.durum === "tutus");
+  sesliOku(d);
+  $("sesNot").textContent = sesNotu(d); $("sesNot").hidden = !sesNotu(d);
+  for (const ad in d.ayar) $(ad).checked = d.ayar[ad];
+  kayitlariYaz(d.kayitlar);
+
+  $("videoDugme").disabled = $("videolar").disabled = d.hazirlik !== null;
+  return hataMesaji || (d.hata ? "Video hazırlanamadı: " + d.hata : "") ||
+    (d.hazirlik ? d.hazirlik + " hazırlanıyor. İlk seferde birkaç dakika sürebilir, bu sırada koç çalışmaya devam eder." : "") ||
+    (!g.bagli ? "Beam Pro'nun tarayıcısında " + d.adres + " adresini açın." : "");
+}
+
+async function yenile() {
+  let uyari;
+  try {
+    const y = await fetch("/panel/durum", { cache: "no-store", signal: AbortSignal.timeout(2000) });
+    if (!y.ok) throw new Error("HTTP " + y.status);
+    son = await y.json();
+    uyari = goster(son);
+  } catch (e) {
+    console.warn(e);
+    son = null;
+    onizleme.pause();
+    $("baglanti").textContent = "Koç çalışmıyor"; $("baglanti").className = "kotu";
+    uyari = kapatildi ? "Koç kapatıldı. Bu sekmeyi kapatabilirsiniz." : "Koça ulaşılamıyor. Bilgisayarda kocu.py çalışıyor mu?";
+  }
+  const hazir = !!son && son.gozluk.bagli;
+  document.querySelectorAll(".kumanda").forEach((e) => (e.disabled = !hazir));
+  $("tekrar").disabled = !hazir || etkinPoz() < 0;
+  if ($("uyari").textContent !== uyari) $("uyari").textContent = uyari;
+  $("uyari").hidden = !uyari;
+  setTimeout(yenile, 250);
+}
+yenile();
+</script>
+</body>
+</html>

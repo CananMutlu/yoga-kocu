@@ -17,6 +17,7 @@ from mediapipe.tasks.python import BaseOptions, vision
 from acilar import AciYumusatici, hesapla_acilar
 from anahtar_poz import profil_olustur
 from hatalar import ReferansHatasi
+from karsilastirma import kameraya_donuk_mu
 
 MODEL = "pose_landmarker_lite.task"
 ISLEME_GENISLIGI = 960   # 4K kareler modele verilmeden once bu genislige kucultulur
@@ -91,6 +92,7 @@ def acilari_cikar(video_yolu, ilerleme=None):
                 noktalar = [(n.x * gen, n.y * yuk) for n in nokta]
                 gorunurluk = [n.visibility for n in nokta]
                 acilar = yumusatici.ekle(hesapla_acilar(noktalar, gorunurluk))
+                acilar["kameraya_donuk"] = kameraya_donuk_mu(noktalar, gorunurluk)
             else:
                 acilar = None
 

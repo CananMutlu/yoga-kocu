@@ -39,9 +39,12 @@ from anahtar_poz import profil_olustur
 from canli_deneme import EKLEM_NOKTASI, OTURUM_RENK, ascii_yap, satirlari_yaz
 from gecikme import istatistik
 from hatalar import ReferansHatasi
+from karsilama import KarsilamaRehberi
 from kadraj import KadrajRehberi, kadraj_mesaji_uret, sorunlu_noktalar
 from karsilastirma import anahtar_poz_bul, kameraya_donuk_mu, karsilastir, profil_oku
+from mesaj_uret import ders_ozeti
 from poz_oturumu import PozOturumu, taninan_sure
+from referans_iskelet import ReferansIskelet, bas_kontrolu
 from referans_isleyici import acilari_cikar, profil_yaz
 
 MODEL = "pose_landmarker_lite.task"
@@ -62,6 +65,7 @@ class OynatmaTahmini:
     def __init__(self):
         self._son_t = None
         self._degisim_zamani = None
+        self._son_tahmin = None
 
     def guncelle(self, simdi, t, yas, bildirilen=None):
         """(simdiki_t, bagli, oynuyor) dondurur. t/yas: sunucu.oynatma_durumu() ciktisi.
@@ -69,8 +73,10 @@ class OynatmaTahmini:
         bildirilen: istemci videonun oynayip oynamadigini (True/False) bildirdiyse o kullanilir;
         None ise t'nin degisip degismedigine bakilarak tahmin edilir."""
         if t is None:
+            self._son_tahmin = None
             return None, False, False
         if yas > BAGLANTI_ZAMAN_ASIMI_SN:
+            self._son_tahmin = None
             return t, False, False
         if bildirilen is not None:
             oynuyor = bildirilen
@@ -79,7 +85,14 @@ class OynatmaTahmini:
                 self._son_t = t
                 self._degisim_zamani = simdi - yas
             oynuyor = (simdi - self._degisim_zamani) < OYNUYOR_PENCERESI_SN
-        return (t + min(yas, MAX_TAHMIN_SN) if oynuyor else t), True, oynuyor
+        if oynuyor:
+            t += min(yas, MAX_TAHMIN_SN)
+            # Video ya da ag takilinca tahmin ileri tasar; gercek t gelince geri dusmesin. Dusseydi poz
+            # sinirinda yeni baslayan poz "atlandi" sayilirdi. Daha buyuk geri gidis gercek sarmadir.
+            if self._son_tahmin is not None and 0 < self._son_tahmin - t <= MAX_TAHMIN_SN:
+                t = self._son_tahmin
+        self._son_tahmin = t
+        return t, True, oynuyor
 
 
 PT01_HEDEF_FPS = 15        # rapor PT-01: islem hizi >= 15 kare/sn
@@ -213,6 +226,44 @@ def profili_hazirla(video_yolu, profil_yolu):
     return profil, yol
 
 
+VIDEO_KLASORU = os.path.join(sunucu.PROJE_KLASORU, "videolar")
+
+
+def videolari_listele(oynatilan=None):
+    """Panelde secilebilecek videolar: {dosya adi: yol}. Klasor disindan verilen video da eklenir."""
+    adlar = sorted(os.listdir(VIDEO_KLASORU)) if os.path.isdir(VIDEO_KLASORU) else []
+    videolar = {ad: os.path.join(VIDEO_KLASORU, ad) for ad in adlar if ad.lower().endswith(".mp4")}
+    if oynatilan and os.path.isfile(oynatilan):
+        videolar[os.path.basename(oynatilan)] = oynatilan
+    return videolar
+
+
+class VideoHazirlayici:
+    """Panelden secilen videonun profilini arka planda hazirlar (profil yoksa dakikalar surer);
+    bu sirada koc eski videoyla calismaya devam eder."""
+
+    def __init__(self, hazirla=profili_hazirla):
+        self._hazirla = hazirla
+        self._iplik = None
+        self._sonuc = None
+
+    def baslat(self, yol):
+        def calis():
+            try:
+                self._sonuc = (yol, self._hazirla(yol, None)[0], None)
+            except Exception as hata:   # bozuk video kocu durdurmasin; panelde gosterilir
+                self._sonuc = (yol, None, str(hata) or type(hata).__name__)
+        self._iplik = threading.Thread(target=calis, daemon=True)
+        self._iplik.start()
+
+    def al(self):
+        """Bittiyse (yol, profil, hata) dondurur (bir kez), bitmediyse None."""
+        if self._iplik is None or self._iplik.is_alive():
+            return None
+        self._iplik = None
+        return self._sonuc
+
+
 def port_bos_mu(port):
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
@@ -249,6 +300,8 @@ def main():
                        help="test (E2): saniyede bir kadraj durumunu ve vucudun goruntudeki yerini yaz")
     s = ayrac.parse_args()
 
+    if not s.video and not s.profil and os.path.isfile(sunucu.VIDEO_YOLU):
+        s.video = sunucu.VIDEO_YOLU    # yalniz "python kocu.py": varsayilan videoyla basla
     if s.video:
         if not os.path.isfile(s.video):
             print("Egitim videosu bulunamadi:", s.video)
@@ -284,14 +337,28 @@ def main():
     ip = sunucu.yerel_ip()
     print("=" * 60)
     print(f"Beam Pro / gozluk tarayicisinda acin:  http://{ip}:{s.port}/")
+    print(f"Bu bilgisayardan kumanda paneli:       http://localhost:{s.port}/panel")
     print(f"Profil: {profil_yolu}  ({len(profil['anahtar_pozlar'])} anahtar poz)")
     print("Bilgisayar paneli aciliyor. Cikmak icin q." if not s.pencere_yok else "Panelsiz mod.")
     print("=" * 60, flush=True)
 
     oturum = PozOturumu(profil, kayit_yolu=s.kayit, kod=s.kod)
+    hazirlayici = VideoHazirlayici()
+    iskelet = ReferansIskelet()
+    if os.path.isfile(sunucu.VIDEO_YOLU):
+        iskelet.baslat(sunucu.VIDEO_YOLU, profil, sunucu.iskelet_ayarla)
+
+    def paneli_guncelle():
+        sunucu.panel_guncelle(adres=f"http://{ip}:{s.port}/", kod=s.kod, kayitlar=list(oturum.kayitlar),
+                              video=os.path.basename(sunucu.VIDEO_YOLU), fps=round(fps, 1),
+                              videolar=list(videolari_listele(sunucu.VIDEO_YOLU)))
+
+    fps = 0.0
+    paneli_guncelle()
     tahmin = OynatmaTahmini()
     yumusatici = AciYumusatici()
     kadraj_rehberi = KadrajRehberi()
+    karsilama = KarsilamaRehberi()
     baglantilar = vision.PoseLandmarksConnections.POSE_LANDMARKS
     ayarlar = vision.PoseLandmarkerOptions(
         base_options=BaseOptions(model_asset_path=MODEL),
@@ -301,7 +368,6 @@ def main():
     baslangic = time.perf_counter()
     kocu_sureleri = []   # E1: kare basina isleme suresi (ms), cikista ozetlenir
     kare_no = 0
-    fps = 0.0
     son_fps_zamani = baslangic
     fps_sayac = 0
     fps_degerleri = []   # PT-01: her 1 sn'lik pencerenin kare hizi, cikista ozetlenir
@@ -312,7 +378,38 @@ def main():
         print("Hazir: kamera dongusu basladi.", flush=True)
         baslangic = time.perf_counter()  # model yuklemesi suresi sayilmasin
         son_fps_zamani = baslangic
-        while True:
+        kapat = False
+        while not kapat:
+            for komut in sunucu.koc_komutlarini_al():    # bilgisayardaki kumanda paneli (AG-01)
+                if komut["komut"] == "kapat":
+                    kapat = True
+                elif komut["komut"] == "poz":
+                    oturum.poz_tekrarla(komut["sira"], time.monotonic())
+                elif komut["komut"] == "oturum":
+                    print("\n" + "\n".join(ozet_satirlari(oturum)), flush=True)
+                    s.kod = komut["kod"]
+                    karsilama.sifirla(once_ayrilsin=True)
+                    oturum = PozOturumu(profil, kayit_yolu=s.kayit, kod=s.kod)
+                elif komut["komut"] == "video":
+                    hazirlayici.baslat(videolari_listele(sunucu.VIDEO_YOLU).get(komut["ad"], komut["ad"]))
+                paneli_guncelle()
+            hazir = hazirlayici.al()
+            if hazir:
+                yol, yeni_profil, hata = hazir
+                if hata:
+                    print(f"HATA: {yol} hazirlanamadi: {hata}", flush=True)
+                else:
+                    print("\n" + "\n".join(ozet_satirlari(oturum)), flush=True)
+                    profil = yeni_profil
+                    sunucu.video_degistir(yol, poz_zamanlari(profil))
+                    sunucu.iskelet_ayarla([])
+                    iskelet.baslat(yol, profil, sunucu.iskelet_ayarla)
+                    oturum = PozOturumu(profil, kayit_yolu=s.kayit, kod=s.kod)
+                    tahmin = OynatmaTahmini()
+                    karsilama.sifirla(once_ayrilsin=True)
+                sunucu.panel_guncelle(hazirlik=None, hata=hata or "")
+                paneli_guncelle()
+
             if video_mu:  # dosya kaynagi gercek kamera gibi davransin (test): gercek zamanli aksin
                 gecen = time.perf_counter() - baslangic
                 while kare_no < int(gecen * fps_kaynak) - 1:   # geride kalindiysa kare atla
@@ -341,6 +438,7 @@ def main():
                 fps = fps_sayac / (time.perf_counter() - son_fps_zamani)
                 fps_degerleri.append(fps)
                 fps_sayac, son_fps_zamani = 0, time.perf_counter()
+                paneli_guncelle()
 
             sonuc = model.detect_for_video(
                 mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(kare, cv2.COLOR_BGR2RGB)),
@@ -351,6 +449,10 @@ def main():
             t, bagli, oynuyor = tahmin.guncelle(simdi, t_ham, yas, bildirilen)
             if s.sabit_t is not None:   # test: koc hep ayni pozda kalsin
                 t = s.sabit_t
+            gozluk = sunucu.istemci_bilgisi()
+            karsilamada = gozluk["karsilama"] is True and s.sabit_t is None
+            if karsilamada:             # gozlukte karsilama ekrani: poz degerlendirilmez
+                t = None
 
             noktalar = []
             xy = gorunurluk = None
@@ -361,14 +463,27 @@ def main():
                 canli = yumusatici.ekle(hesapla_acilar(xy, gorunurluk))
                 canli["kameraya_donuk"] = kameraya_donuk_mu(xy, gorunurluk)   # iki kol/bacak birden denetlensin
                 karsilastirma = karsilastir(canli, profil, t)
+                bas_kontrolu(karsilastirma, iskelet.bas_hedefi(karsilastirma["anahtar_poz"]), sunucu.bas_egimi())
+                sunucu.ayna_guncelle(karsilastirma.get("ayna"))
                 noktalar = noktalar_listesi(nokta)
             else:
                 karsilastirma = kisi_yok_sonucu(profil, t)
             kadraj_mesaji_ekle(karsilastirma, kadraj_rehberi, simdi,
                                sonuc.pose_landmarks[0] if sonuc.pose_landmarks else None)
 
-            durum = oturum.adim(simdi, karsilastirma)
+            if gozluk["bitti"] and s.sabit_t is None:
+                durum = oturum.kapanis(simdi)
+            else:
+                durum = oturum.adim(simdi, karsilastirma)
+            if karsilamada:
+                isaretler = sonuc.pose_landmarks[0] if sonuc.pose_landmarks else None
+                durum["mesaj"], basla = karsilama.guncelle(
+                    simdi, isaretler and [(n.x, n.y) for n in isaretler], gorunurluk, gozluk["otomatik"])
+                if basla:
+                    sunucu.videoyu_baslat()
             sunucu.durum_guncelle(**durum, noktalar=noktalar)
+            sunucu.ders_guncelle(bool(sonuc.pose_landmarks),
+                                 ders_ozeti(oturum.kayitlar, len(profil["anahtar_pozlar"])))
             if s.kadraj_tani and simdi - son_tani >= 1.0:
                 son_tani = simdi
                 print(kadraj_tani_satiri(t, durum, karsilastirma,
@@ -400,7 +515,8 @@ def main():
                         cv2.circle(kare, tuple(map(int, xy[EKLEM_NOKTASI[ad]])), 16, (0, 0, 255), 3)
 
             if bagli:
-                satirlar = [f"BEAM PRO: bagli   t={t:.1f} sn ({'oynuyor' if oynuyor else 'duraklatildi'})"]
+                t_yazi = f"{t:.1f}" if t is not None else "-"
+                satirlar = [f"BEAM PRO: bagli   t={t_yazi} sn ({'oynuyor' if oynuyor else 'duraklatildi'})"]
                 renkler = [(0, 220, 0)]
             else:
                 satirlar = [f"BEAM PRO: BAGLI DEGIL - acin: http://{ip}:{s.port}/"]

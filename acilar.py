@@ -47,6 +47,20 @@ def govde_dikligi(noktalar):
     return math.degrees(math.acos(max(-1.0, min(1.0, -dy / uzunluk))))
 
 
+# Uyluk kalkisi: 0 = uyluk asagi sarkiyor, 90 = uyluk yatay. ONDEN cekimde kaldirilan diz kameraya dogru
+# gelir; goruntudeki kalca ve diz acilari duz bacakla neredeyse ayni kalir (hareketsiz duran kisi "diz
+# kaldirma" pozunu gecebiliyordu). Degisen sey uylugun dikey boyudur: diger bacaginkiyle oranlanir.
+def uyluk_kalkisi(noktalar):
+    """{"sol_uyluk": derece, "sag_uyluk": derece}; govde boyu 0 ise ikisi de None."""
+    sol, sag = noktalar[25][1] - noktalar[23][1], noktalar[26][1] - noktalar[24][1]
+    govde = math.hypot((noktalar[11][0] + noktalar[12][0] - noktalar[23][0] - noktalar[24][0]) / 2,
+                       (noktalar[11][1] + noktalar[12][1] - noktalar[23][1] - noktalar[24][1]) / 2)
+    tam = max(sol, sag, govde / 2)      # iki uyluk da kalkiksa (oturan kisi) govde boyu olcu olur
+    if govde == 0:
+        return {"sol_uyluk": None, "sag_uyluk": None}
+    return {ad: min(180.0, 90 * (1 - boy / tam)) for ad, boy in (("sol_uyluk", sol), ("sag_uyluk", sag))}
+
+
 # noktalar: 33 noktalik (x, y) listesi.
 # gorunurluk: 33 degerlik liste (verilirse), gorunmeyen eklemin acisi None olur.
 # Donus: {aci_adi: derece ya da None}
@@ -64,6 +78,10 @@ def hesapla_acilar(noktalar, gorunurluk=None):
         gorunurluk[11], gorunurluk[12], gorunurluk[23], gorunurluk[24]
     ) >= GORUNURLUK_ESIGI
     sonuc["govde_dikligi"] = govde_dikligi(noktalar) if govde_gorunur else None
+
+    uyluk_gorunur = govde_gorunur and (
+        gorunurluk is None or min(gorunurluk[25], gorunurluk[26]) >= GORUNURLUK_ESIGI)
+    sonuc.update(uyluk_kalkisi(noktalar) if uyluk_gorunur else {"sol_uyluk": None, "sag_uyluk": None})
     return sonuc
 
 

@@ -35,6 +35,7 @@ ISLEME_GENISLIGI = 960
 EKLEM_NOKTASI = {
     "sol_omuz": 11, "sag_omuz": 12, "sol_dirsek": 13, "sag_dirsek": 14,
     "sol_kalca": 23, "sag_kalca": 24, "sol_diz": 25, "sag_diz": 26,
+    "sol_uyluk": 25, "sag_uyluk": 26,
 }
 # Ekranda Turkce karakter cizilemez (OpenCV), bu yuzden ASCII yazilir
 YON = {"azalt": "daha cok buk/kapat", "artir": "daha cok ac"}
