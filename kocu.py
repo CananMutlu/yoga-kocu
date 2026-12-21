@@ -8,7 +8,8 @@ Tek surecte uc sey calisir:
 Akis: tarayici videonun oynatma animi (t) gonderir -> kocu t'ye denk gelen anahtar pozla
 karsilastirir -> mesaj/puan/hatali eklemler/iskelet noktalari /durum'a yazilir ->
 tarayici mesaji gozlukte gosterir ve sesli okur.
-Canli kamera goruntusu AGA GITMEZ; yalniz sayisal veri ve mesaj gider.
+Canli kamera goruntusu varsayilan olarak AGA GITMEZ; yalniz sayisal veri ve mesaj gider. Tek istisna: panelden
+sag alt kutu icin 2 ya da 3 secilirse goruntu yerel Wi-Fi'dan bagli gozluge gider (kose_goruntusu.py), saklanmaz.
 
 Kullanim:
   python kocu.py --video videolar/egitim.mp4          # profil yoksa videodan uretilir
@@ -17,6 +18,7 @@ Kullanim:
   python kocu.py ... --kamera deneme.mp4              # kamera yerine video dosyasi (test)
 
 Tuslar (bilgisayar paneli):  r = oturumu bastan baslat   o = ozeti yazdir   q = cikis
+                             1 / 2 / 3 = gozlukte sag alttaki kutu (iskelet / egitmen iskeleti / egitmen)
 """
 import argparse
 import csv
@@ -42,6 +44,7 @@ from hatalar import ReferansHatasi
 from karsilama import KarsilamaRehberi
 from kadraj import KadrajRehberi, kadraj_mesaji_uret, sorunlu_noktalar
 from karsilastirma import anahtar_poz_bul, kameraya_donuk_mu, karsilastir, profil_oku
+from kose_goruntusu import KoseGoruntusu
 from mesaj_uret import ders_ozeti
 from poz_oturumu import PozOturumu, taninan_sure
 from referans_iskelet import ReferansIskelet, bas_kontrolu
@@ -151,6 +154,14 @@ def performans_kaydet(yol, satir):
         if yeni:
             yazici.writeheader()
         yazici.writerow({k: satir[k] for k in PERFORMANS_SUTUNLARI})
+
+
+def taklit_tarafi(karsilastirma):
+    """Kullanici egitmeni ayna gibi mi ("ayna") yoksa ayni sag/solla mi ("duz") taklit ediyor?
+    "duz" yalniz poz dogru yapilirken anlasilir: poza girmemis kisi tesadufen o tarafa yakin olabilir."""
+    if karsilastirma.get("ayna"):
+        return "ayna"
+    return "duz" if karsilastirma["durum"] == "dogru" and karsilastirma.get("tarafli") else None
 
 
 def poz_zamanlari(profil):
@@ -338,6 +349,7 @@ def main():
     print("=" * 60)
     print(f"Beam Pro / gozluk tarayicisinda acin:  http://{ip}:{s.port}/")
     print(f"Bu bilgisayardan kumanda paneli:       http://localhost:{s.port}/panel")
+    print(f"Demo videosu kaydi:                    http://localhost:{s.port}/demo")
     print(f"Profil: {profil_yolu}  ({len(profil['anahtar_pozlar'])} anahtar poz)")
     print("Bilgisayar paneli aciliyor. Cikmak icin q." if not s.pencere_yok else "Panelsiz mod.")
     print("=" * 60, flush=True)
@@ -347,6 +359,10 @@ def main():
     iskelet = ReferansIskelet()
     if os.path.isfile(sunucu.VIDEO_YOLU):
         iskelet.baslat(sunucu.VIDEO_YOLU, profil, sunucu.iskelet_ayarla)
+    kose = KoseGoruntusu()
+    sunucu.kose_uretici_ayarla(kose.uret)
+    if os.path.isfile(sunucu.VIDEO_YOLU):
+        kose.video_ayarla(sunucu.VIDEO_YOLU)
 
     def paneli_guncelle():
         sunucu.panel_guncelle(adres=f"http://{ip}:{s.port}/", kod=s.kod, kayitlar=list(oturum.kayitlar),
@@ -404,6 +420,7 @@ def main():
                     sunucu.video_degistir(yol, poz_zamanlari(profil))
                     sunucu.iskelet_ayarla([])
                     iskelet.baslat(yol, profil, sunucu.iskelet_ayarla)
+                    kose.video_ayarla(yol)
                     oturum = PozOturumu(profil, kayit_yolu=s.kayit, kod=s.kod)
                     tahmin = OynatmaTahmini()
                     karsilama.sifirla(once_ayrilsin=True)
@@ -482,6 +499,13 @@ def main():
                 if basla:
                     sunucu.videoyu_baslat()
             sunucu.durum_guncelle(**durum, noktalar=noktalar)
+            if sunucu.kamera_isteniyor():   # demo kaydi sayfasi acik
+                sunucu.kamera_guncelle(kare.copy())
+            if sunucu.kose_turu() > 1:      # kareye yazi/iskelet cizilmeden once
+                kose.besle(kare, xy, gorunurluk, t, taklit_tarafi(karsilastirma), durum["hatali_eklemler"],
+                           durum["durum"] == "tutus")
+            else:
+                kose.bosalt()
             sunucu.ders_guncelle(bool(sonuc.pose_landmarks),
                                  ders_ozeti(oturum.kayitlar, len(profil["anahtar_pozlar"])))
             if s.kadraj_tani and simdi - son_tani >= 1.0:
@@ -540,6 +564,8 @@ def main():
                 break
             if tus == ord("r"):
                 oturum = PozOturumu(profil, kayit_yolu=s.kayit, kod=s.kod)
+            if tus in (ord("1"), ord("2"), ord("3")):
+                sunucu.kose_turu(tus - ord("0"))
             if tus == ord("o"):
                 print("\n" + "\n".join(ozet_satirlari(oturum)), flush=True)
 

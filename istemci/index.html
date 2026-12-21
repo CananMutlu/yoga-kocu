@@ -65,6 +65,9 @@
   #mesajSerit.kadraj_kontrolu { background: rgba(190, 100, 0, .85); }
   #iskelet { position: absolute; right: 12px; bottom: 64px; width: 22%; max-width: 220px; aspect-ratio: 3 / 4;
              background: rgba(0, 0, 0, .45); border-radius: 10px; display: none; }
+  /* Panelden 2 ya da 3 secilince: kullanicinin kamera goruntusu + egitmenin iskeleti / kendisi (kose_goruntusu.py) */
+  #koseGoruntu { position: absolute; right: 12px; bottom: 64px; height: 50%; aspect-ratio: 1; border-radius: 10px;
+                 border: 2px solid rgba(255, 255, 255, .5); display: none; }
   #altBilgi { position: absolute; left: 12px; bottom: 64px; padding: 6px 12px; border-radius: 8px;
               background: var(--serit); font-size: 1.05rem; display: none; font-variant-numeric: tabular-nums; }
   #baglantiUyari { position: absolute; top: 0; left: 0; right: 0; padding: 12px; z-index: 4;
@@ -108,6 +111,7 @@
   <div id="baglantiUyari">Bağlantı koptu, yeniden bağlanılıyor…</div>
   <div id="izleyiciUyari">Koç başka bir cihazdaki videoyu takip ediyor. Diğer sayfayı kapatın ya da burada Oynat'a basın.</div>
   <canvas id="iskelet"></canvas>
+  <img id="koseGoruntu" alt="">
   <div id="altBilgi"></div>
   <div id="pozSure"></div>
   <div id="onay"><span>✓</span></div>
@@ -148,6 +152,8 @@ const zamanCubugu = document.getElementById("zamanCubugu");
 
 // Beam Pro uygulamasinda (android/) acildiysa dolu; tarayicida undefined. Uygulamada dokunmadan ses vardir.
 const UYGULAMA = window.YogaUygulama;
+// ?izle=1: gozlukte gorunenin bilgisayardaki kopyasi (demo.html). Hicbir seye karar vermez; /izle'yi gosterir.
+const IZLE = new URLSearchParams(location.search).get("izle") === "1";
 {
   const oran = Number(new URLSearchParams(location.search).get("cerceve"));
   if (UYGULAMA || oran) {
@@ -192,7 +198,7 @@ function saglikGonder() {
   fetch("/saglik", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(paket) })
     .catch(() => {});       // kopmayi zaten durumSor bildirir
 }
-setInterval(saglikGonder, 5000);
+if (!IZLE) setInterval(saglikGonder, 5000);
 
 let istekSuruyor = false;   // onceki istek bitmeden yenisi gonderilmez (istekler ust uste binmez)
 // T12: sayfa kimligi. Ayni anda birden cok sayfa aciksa koc yalniz birinin (kontrol eden) videosunu
@@ -304,7 +310,7 @@ async function profilAl() {
     if (y.ok) pozlar = (await y.json()).pozlar || [];
   } catch (e) { setTimeout(profilAl, 2000); }   // sunucu henuz acik degil: tekrar dene
 }
-if (POZ_BEKLEME) profilAl();
+if (POZ_BEKLEME && !IZLE) profilAl();
 
 let kisiVar = true, donmaKalanMs = null;   // koc kamerada kisiyi goruyor mu; yokken kalan sure
 function pozBeklemesiniBitir() {
@@ -344,7 +350,7 @@ function pozBeklemeKontrol() {
   kutu.style.display = "block";
   pozBeklemeKontrol();
 }
-setInterval(pozBeklemeKontrol, 100);
+if (!IZLE) setInterval(pozBeklemeKontrol, 100);
 
 // Poz tamamlaninca (koc "bitis" der) puan mesaji okunsun, sonra video devam etsin
 function pozBitisiniIsle(d) {
@@ -406,6 +412,7 @@ function sesliOku(metin, tekrarla = true) {
   if (metin === sonOkunan && (!tekrarla || simdi - sonOkumaZamani < SES_TEKRAR_MS)) return; // ayni mesaj, tekrar etme
   sonOkunan = metin;
   sonOkumaZamani = simdi;
+  if (IZLE) { kopyaKonus(metin); return; }
   if (UYGULAMA) { UYGULAMA.konus(metin); return; }
   speechSynthesis.cancel(); // eski okuma bitmeden yenisi baslarsa ust uste binmesin
   const konusma = new SpeechSynthesisUtterance(metin);
@@ -545,6 +552,38 @@ function iskeletCiz(noktalar, hataliEklemler, dogru = false, deneme = 0) {
   }
 }
 
+// --- Sag alt kutu: 1 = yalniz iskelet (yukaridaki cizim), 2/3 = kocun hazirladigi kamera goruntusu ---
+const KOSE_ARA_MS = 60, KOSE_ESKIME_MS = 2000;
+let koseTuru = 1, koseSonMs = -1e9, koseCalisiyor = false;
+const koseGoruntulu = () => koseTuru > 1 && performance.now() - koseSonMs < KOSE_ESKIME_MS;   // gelmiyorsa iskelete don
+
+async function koseDongusu() {
+  if (koseCalisiyor) return;
+  koseCalisiyor = true;
+  const img = document.getElementById("koseGoruntu");
+  while (koseTuru > 1) {
+    const iptal = new AbortController(), zamanlayici = setTimeout(() => iptal.abort(), ZAMAN_ASIMI_MS);
+    try {
+      const y = kontrolEden ? await fetch("/kose?istemci=" + ISTEMCI_KIMLIK, { cache: "no-store", signal: iptal.signal }) : null;
+      if (y && y.status === 200) {
+        const eski = img.src, yeni = URL.createObjectURL(await y.blob());
+        img.src = yeni;
+        await img.decode().catch(() => {});
+        if (eski.startsWith("blob:")) URL.revokeObjectURL(eski);
+        if (koseTuru > 1) koseSonMs = performance.now();
+      } else await new Promise((r) => setTimeout(r, 300));
+    } catch (e) { await new Promise((r) => setTimeout(r, 300)); }   // kopmayi durumSor bildirir
+    finally { clearTimeout(zamanlayici); }
+    img.style.display = koseGoruntulu() ? "block" : "none";
+    await new Promise((r) => setTimeout(r, KOSE_ARA_MS));
+  }
+  img.style.display = "none";
+  if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
+  img.removeAttribute("src");
+  koseSonMs = -1e9;
+  koseCalisiyor = false;
+}
+
 function altBilgiGoster(d) {
   const kutu = document.getElementById("altBilgi");
   if (!d.poz) { kutu.style.display = "none"; return; }
@@ -575,7 +614,7 @@ const DOGRU_METNI = "Doğru ✓";
 const SESSIZ_MESAJLAR = new Set(["Poz atlandı", "Kameranın karşısına geç"]);   // mesaj_uret ve karsilama.py ile ayni metin
 
 function durumGoster(d) {
-  sesBilgisayarda = d.ses_bilgisayar === true;
+  sesBilgisayarda = !IZLE && d.ses_bilgisayar === true;
   if (!otoDurdu)   // ders duraklatildiyken koc mesajlari okunmaz ("Ders duraklatıldı" kesilmesin)
     sesliOku(SESSIZ_MESAJLAR.has(d.mesaj) ? "" : d.mesaj, d.durum === "duzeltme" || d.durum === "kadraj_kontrolu");
   if (document.body.classList.contains("karsilama")) document.getElementById("karsilamaMesaj").textContent = d.mesaj;
@@ -590,7 +629,9 @@ function durumGoster(d) {
     serit.style.display = "none";
   }
   altBilgiGoster(d);
-  iskeletCiz(d.noktalar, d.hatali_eklemler || [], dogru);
+  koseTuru = d.kose || 1;
+  if (koseTuru > 1) koseDongusu();
+  iskeletCiz(koseGoruntulu() ? null : d.noktalar, d.hatali_eklemler || [], dogru);
 }
 
 // --- Poz tamamlaninca onay, kisi ayrilinca duraklatma, ders sonu ozeti ---
@@ -664,7 +705,7 @@ function ozetiIsle(d) {
   if (sonTamamlama !== null && o.tamamlama > sonTamamlama) onayGoster();
   sonTamamlama = o.tamamlama;
   const kart = document.getElementById("ozetKart");
-  if (!video.ended) { kart.style.display = "none"; return; }
+  if (!(IZLE ? d.gozluk.bitti : video.ended)) { kart.style.display = "none"; return; }
   document.getElementById("ozetTamam").innerHTML = o.toplam
     ? "Tamamlanan poz: <span class='buyuk'>" + o.tamamlanan + " / " + o.toplam + "</span>" : "";
   document.getElementById("ozetPuan").innerHTML = o.ortalama === null ? "Teşekkürler!"
@@ -803,6 +844,7 @@ async function durumSor() {
     const yanit = await fetch("/durum?t=" + t + "&oynuyor=" + oynuyor + "&istemci=" + ISTEMCI_KIMLIK +
                               "&karsilama=" + (document.body.classList.contains("karsilama") ? 1 : 0) +
                               "&bitti=" + (video.ended ? 1 : 0) +
+                              "&oto=" + (otoDurdu ? 1 : 0) +
                               "&sarma=" + sarmaSayisi +
                               "&ses=" + (sesCikabilir() ? 1 : 0) +
                               (videoSurum !== null ? "&video=" + videoSurum : "") +
@@ -834,8 +876,63 @@ async function durumSor() {
   }
 }
 
-setInterval(durumSor, ARALIK_MS);
-durumSor();
+// --- Kopya (?izle=1) ---
+let kopyaCalan = null;
+function kopyaKonus(metin) {   // tarayicinin konusma sesi sekme kaydina girmez; WAV girer
+  if (kopyaCalan) kopyaCalan.pause();
+  kopyaCalan = new Audio("/demo/ses?m=" + encodeURIComponent(metin));
+  kopyaCalan.play().catch((e) => { if (e.name !== "AbortError") console.warn("Ses calinamadi:", e); });
+}
+function kopyaSesi(acik) {     // demo.html: yalniz kayit surerken ses verir (gozlukle ayni anda iki ses olmasin)
+  sesIzni = acik;
+  video.muted = !acik;
+  if (!acik && kopyaCalan) kopyaCalan.pause();
+}
+
+function kopyaGoster(d) {
+  const g = d.gozluk, karsilama = !g.bagli || g.karsilama !== false;
+  if (videoSurum !== d.video_surum) {
+    videoSurum = d.video_surum;
+    sonTamamlama = null;
+    video.src = "/video?s=" + videoSurum;
+  }
+  document.body.classList.toggle("karsilama", karsilama);
+  const oynuyor = g.bagli && g.oynuyor === true && !karsilama;
+  if (g.t !== null && video.readyState >= 1 && !video.seeking) {
+    const hedef = Math.min(g.t, video.duration - 0.05), fark = hedef - video.currentTime;
+    if (Math.abs(fark) > (oynuyor ? 0.5 : 0.08)) video.currentTime = hedef;
+    video.playbackRate = oynuyor && Math.abs(fark) > 0.1 ? 1 + Math.sign(fark) * 0.08 : 1;   // kucuk fark sicramadan kapanir
+  }
+  if (oynuyor && video.paused) video.play().catch(() => {});
+  if (!oynuyor && !video.paused) video.pause();
+
+  const kutu = document.getElementById("pozSure"), poz = d.pozlar.find((p) => g.t >= p.baslangic_sn && g.t < p.bitis_sn);
+  kutu.style.display = g.kalan !== null && poz ? "block" : "none";
+  if (g.kalan !== null && poz) kutu.textContent = "Poz " + (poz.sira + 1) + " · kalan süre " + Math.ceil(g.kalan) + " sn";
+
+  const durdu = g.oto === true;
+  if (durdu !== !!otoDurdu) {
+    otoDurdu = durdu ? {} : null;
+    document.getElementById("duraklatildi").style.display = durdu ? "flex" : "none";
+    sesliOku(durdu ? "Ders duraklatıldı. Devam etmek için kameranın karşısına geç." : "Devam ediyoruz", false);
+  }
+  durumGoster(d);
+  ozetiIsle(d);
+}
+
+async function kopyaDongusu() {
+  try {
+    const y = await fetch("/izle", { cache: "no-store", signal: AbortSignal.timeout(ZAMAN_ASIMI_MS) });
+    if (y.ok) { const d = await y.json(); kopyaGoster(d); window.sonDurum = d; }
+  } catch (e) { console.warn("Kopya:", e); }
+  setTimeout(kopyaDongusu, 80);
+}
+
+if (IZLE) kopyaDongusu();
+else {
+  setInterval(durumSor, ARALIK_MS);
+  durumSor();
+}
 </script>
 </body>
 </html>

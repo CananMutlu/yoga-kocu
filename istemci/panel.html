@@ -8,7 +8,7 @@
   Bilgisayardan kumanda paneli (rapor AG-01). Yalniz kocun calistigi bilgisayarda acilir.
   - Komutlar POST /kumanda ile sunucuya gider; gozluk sayfasi onlari /durum yanitinda alir (~0,25 sn).
   - Soldaki video sessiz bir onizlemedir: gozlugun bildirdigi ani izler, gozlugu etkilemez.
-  - Kamera goruntusu tarayiciya gonderilmez; kullanicinin durusu iskelet olarak cizilir.
+  - Kamera goruntusu yalniz "Gozlukte sag alt kutu" icin 2 ya da 3 secilince gelir; yoksa durus iskelet olarak cizilir.
 -->
 <style>
   :root { --zemin: #f4f6f5; --kart: #fff; --yazi: #1b2420; --soluk: #5c6a64; --cizgi: #d7dedb;
@@ -47,6 +47,9 @@
   #iskelet { width: 100%; background: #000; border-radius: 8px; display: block; }
   .secenek { display: flex; gap: 8px; align-items: center; min-height: 40px; margin-top: 8px; cursor: pointer; }
   .secenek input { width: 18px; height: 18px; accent-color: var(--ana); flex: none; }
+  #koseler { border: 0; margin: 0; padding: 0; min-width: 0; }
+  #koseler legend { font-weight: 700; padding: 0; margin-bottom: 4px; }
+  #koseOnizleme { width: 100%; max-width: 300px; aspect-ratio: 1; border-radius: 8px; display: block; margin-top: 10px; background: #000; }
   .tablo { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   th, td { text-align: left; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--cizgi); }
@@ -62,6 +65,7 @@
     <h1>Kumanda paneli</h1>
     <span id="baglanti" class="soluk">Bağlanıyor…</span>
     <span class="soluk">Beam Pro adresi: <strong id="adres"></strong></span>
+    <a href="/demo" target="_blank" style="color:var(--ana)">Demo videosu kaydet</a>
   </header>
   <div id="uyari" role="status" hidden></div>
 
@@ -97,6 +101,15 @@
       <canvas id="iskelet" width="640" height="360" aria-label="Kullanıcının iskeleti"></canvas>
       <label class="secenek"><input type="checkbox" id="ses_bilgisayar"> Koçun sesini bu bilgisayardan ver</label>
       <p id="sesNot" class="soluk" style="margin:4px 0 0" hidden></p>
+    </section>
+    <section>
+      <fieldset id="koseler">
+        <legend>Gözlükte sağ alttaki kutu</legend>
+        <label class="secenek"><input type="radio" name="kose" value="1"> 1. Yalnız kendi iskeletin</label>
+        <label class="secenek"><input type="radio" name="kose" value="2"> 2. Kamera görüntün + eğitmenin iskeleti</label>
+        <label class="secenek"><input type="radio" name="kose" value="3"> 3. Kamera görüntün + eğitmenin silik görüntüsü</label>
+      </fieldset>
+      <img id="koseOnizleme" alt="Gözlükteki kutunun önizlemesi" hidden>
     </section>
     <section>
       <h2>Video seç</h2>
@@ -158,6 +171,24 @@ $("tekrar").onclick = () => komut({ komut: "poz", sira: etkinPoz() });
 $("videoDugme").onclick = () => komut({ komut: "video", ad: $("videolar").value });
 $("oturumForm").onsubmit = (o) => { o.preventDefault(); komut({ komut: "oturum", kod: $("kod").value }); };
 for (const ad of ["otomatik", "ses_bilgisayar"]) $(ad).onchange = (o) => komut({ komut: "ayar", ad, deger: o.target.checked });
+const koseDugmeleri = document.querySelectorAll("input[name=kose]");
+koseDugmeleri.forEach((e) => (e.onchange = () => komut({ komut: "ayar", ad: "kose", deger: Number(e.value) })));
+let koseSoruluyor = false;
+async function koseOnizle(tur) {   // yenile() her turda cagirir; gozluktekinin aynisi, daha seyrek
+  const img = $("koseOnizleme");
+  if (tur < 2) { img.hidden = true; return; }
+  if (koseSoruluyor) return;
+  koseSoruluyor = true;
+  try {
+    const y = await fetch("/kose", { cache: "no-store", signal: AbortSignal.timeout(2000) });
+    if (y.status === 200) {
+      const eski = img.src;
+      img.src = URL.createObjectURL(await y.blob());
+      if (eski.startsWith("blob:")) URL.revokeObjectURL(eski);
+      img.hidden = false;
+    }
+  } catch (e) { console.warn(e); } finally { koseSoruluyor = false; }
+}
 $("kapat").onclick = async () => {
   if (confirm("Koç kapatılsın mı? Kayıtlar saklanır.") && await komut({ komut: "kapat" })) kapatildi = true;
 };
@@ -285,7 +316,9 @@ function goster(d) {
   iskeletCiz(k.noktalar, k.durum === "tutus");
   sesliOku(d);
   $("sesNot").textContent = sesNotu(d); $("sesNot").hidden = !sesNotu(d);
-  for (const ad in d.ayar) $(ad).checked = d.ayar[ad];
+  for (const ad of ["otomatik", "ses_bilgisayar"]) $(ad).checked = d.ayar[ad];
+  koseDugmeleri.forEach((e) => (e.checked = Number(e.value) === d.ayar.kose));
+  koseOnizle(d.ayar.kose);
   kayitlariYaz(d.kayitlar);
 
   $("videoDugme").disabled = $("videolar").disabled = d.hazirlik !== null;

@@ -229,7 +229,9 @@ def karsilastir(canli, profil, t, pay_sn=ZAMAN_PAYI_SN, benzerlik_esigi=None, ay
         return sonuc
     sonuc["anahtar_poz"] = sira
 
-    cozulen, eksik, sonuc["ayna"] = _poz_coz(profil["anahtar_pozlar"][sira], canli, ayna)
+    poz = profil["anahtar_pozlar"][sira]
+    cozulen, eksik, sonuc["ayna"] = _poz_coz(poz, canli, ayna)
+    sonuc["tarafli"] = ayna_poz(poz)["hedefler"] != poz["hedefler"]    # sagi solu farkli poz
     if eksik:
         sonuc["durum"] = "kadraja_gir"
         sonuc["eksik"] = eksik

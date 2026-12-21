@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Yoga Koçu demo kaydı</title>
+<!--
+  Demo videosu: solda bilgisayar kamerasi, sagda gozlukte gorunenin canli kopyasi (index.html?izle).
+  Ikisi ayni anda ayni sayfada oldugu icin hizalama gerekmez. Kayit yalniz #sahne alanini alir ve
+  parca parca kayitlar/demo klasorune yazilir. Yalniz kocun calistigi bilgisayarda acilir.
+-->
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; background: #26302c; color: #fff; font: 16px/1.4 system-ui, sans-serif;
+         display: flex; flex-direction: column; align-items: center; overflow: hidden; }
+  #ust { flex: 1; width: 100%; min-height: 0; display: grid; place-items: center; container-type: size; }
+  #sahne { width: min(100cqw, 100cqh * 16 / 9); aspect-ratio: 16 / 9; background: #101513; container-type: inline-size;
+           position: relative; isolation: isolate; overflow: hidden; }
+  /* Olculer sahnenin genisligine gore (cqw): pencere boyu degisince duzen ayni kalir */
+  .kutu { position: absolute; overflow: hidden; border-radius: 1cqw; background: #000; }
+  #kamera { left: 1.5cqw; top: 9cqw; width: 45cqw; height: 45cqw; object-fit: cover; }
+  #gozluk { left: 48cqw; top: 17.5cqw; width: 50.5cqw; height: 28.41cqw; }
+  #gozluk iframe { width: 1280px; height: 720px; border: 0; transform-origin: 0 0; pointer-events: none; }
+  .baslik { position: absolute; font-size: 1.9cqw; font-weight: 600; }
+  .baslik small { font-weight: 400; font-size: 1.25cqw; color: #a9b8b1; margin-left: .6cqw; }
+  #ad { left: 1.5cqw; top: 1.4cqw; font-size: 2.4cqw; font-weight: 700; color: #6fd3a5; }
+  #b1 { left: 1.5cqw; top: 5.6cqw; }
+  #b2 { left: 48cqw; top: 14.1cqw; }
+  #alt { height: 64px; width: 100%; display: flex; gap: 16px; align-items: center; justify-content: center; padding: 0 16px; }
+  button { font: inherit; font-weight: 700; min-height: 44px; min-width: 190px; padding: 0 18px; border: 0; border-radius: 10px;
+           background: #d93a32; color: #fff; cursor: pointer; }
+  #kutular { display: flex; gap: 6px; align-items: center; }
+  #kutular button { min-width: 0; padding: 0 14px; background: #3d4a45; font-weight: 500; }
+  #kutular button[aria-pressed=true] { background: #1c7a55; font-weight: 700; }
+  button:disabled { opacity: .5; cursor: default; }
+  button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div id="ust">
+  <div id="sahne">
+    <div id="ad" class="baslik">Yoga Koçu</div>
+    <div id="b1" class="baslik">Kullanıcı</div>
+    <img id="kamera" class="kutu" alt="Bilgisayar kamerası">
+    <div id="b2" class="baslik">Gözlük ekranı<small>canlı kopya</small></div>
+    <div id="gozluk" class="kutu"><iframe id="kopya" src="/?izle=1" title="Gözlük ekranının kopyası" allow="autoplay"></iframe></div>
+  </div>
+</div>
+<div id="alt">
+  <button id="dugme">● Kaydı başlat</button>
+  <div id="kutular" role="group" aria-label="Gözlükte sağ alttaki kutu">
+    <button data-tur="1">1 İskelet</button><button data-tur="2">2 Eğitmen iskeleti</button><button data-tur="3">3 Eğitmen</button>
+  </div>
+  <span id="durum" role="status">Bağlanıyor…</span>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const bekle = (ms) => new Promise((r) => setTimeout(r, ms));
+const BITISTEN_SONRA_MS = 9000;     // ozet karti ve kapanis cumlesi videoda kalsin
+
+new ResizeObserver(() => {
+  $("kopya").style.transform = "scale(" + $("gozluk").clientWidth / 1280 + ")";
+}).observe($("gozluk"));
+
+// --- Kamera: kocun son karesi. Kisi ortada kalsin diye yatayda onu izler ---
+async function kameraDongusu() {
+  let no = 0;
+  while (true) {
+    try {
+      const y = await fetch("/kamera?son=" + no, { cache: "no-store", signal: AbortSignal.timeout(2000) });
+      if (y.status === 200) {
+        no = y.headers.get("X-No");
+        const eski = $("kamera").src;
+        $("kamera").src = URL.createObjectURL(await y.blob());
+        await $("kamera").decode().catch(() => {});
+        if (eski.startsWith("blob:")) URL.revokeObjectURL(eski);
+      } else await bekle(100);
+    } catch (e) { await bekle(500); }
+  }
+}
+let merkez = 0.5;
+function kamerayiOrtala(noktalar) {
+  if (noktalar && noktalar.length === 33) merkez += 0.08 * ((noktalar[23][0] + noktalar[24][0]) / 2 - merkez);
+  const k = $("kamera"), gorunen = k.naturalWidth ? k.clientWidth / k.clientHeight / (k.naturalWidth / k.naturalHeight) : 1;
+  if (gorunen < 1) k.style.objectPosition = Math.min(100, Math.max(0, 100 * (merkez - gorunen / 2) / (1 - gorunen))) + "% 50%";
+}
+
+// --- Sag alttaki kutu: dugmeler kayit alaninin disinda, videoda gorunmez. 1/2/3 tuslari da olur ---
+const kutuDugmeleri = document.querySelectorAll("#kutular button");
+function kutuSec(tur) {
+  fetch("/kumanda", { method: "POST", headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ komut: "ayar", ad: "kose", deger: tur }) }).catch(() => {});
+}
+kutuDugmeleri.forEach((b) => (b.onclick = () => kutuSec(Number(b.dataset.tur))));
+document.addEventListener("keydown", (o) => { if (["1", "2", "3"].includes(o.key) && !o.repeat) kutuSec(Number(o.key)); });
+
+// --- Kayit ---
+// Kayit surerken goruntunun boyutu degisirse (Chrome'un "sekme paylasiliyor" cubugu, pencere boyu, sekme degistirme)
+// mp4 bozuluyor: dosyada yalniz ilk boyut yazili kalir. Bu yuzden sekme goruntusu sabit boyutlu tuvale cizilir.
+const KAYIT_GEN = 1920, KAYIT_YUK = 1080;
+function sabitBoyutla(iz) {
+  const v = document.createElement("video"), tuval = document.createElement("canvas");
+  tuval.width = KAYIT_GEN; tuval.height = KAYIT_YUK;
+  const c = tuval.getContext("2d", { alpha: false });
+  c.imageSmoothingQuality = "high";
+  v.muted = true;
+  v.srcObject = new MediaStream([iz]);
+  const ciz = () => {
+    const o = Math.min(KAYIT_GEN / v.videoWidth, KAYIT_YUK / v.videoHeight), g = v.videoWidth * o, y = v.videoHeight * o;
+    if (KAYIT_GEN - g > 4 || KAYIT_YUK - y > 4) { c.fillStyle = "#101513"; c.fillRect(0, 0, KAYIT_GEN, KAYIT_YUK); }
+    c.drawImage(v, (KAYIT_GEN - g) / 2, (KAYIT_YUK - y) / 2, g, y);
+    if (iz.readyState === "live") v.requestVideoFrameCallback(ciz);
+  };
+  v.requestVideoFrameCallback(ciz);
+  return v.play().then(() => tuval.captureStream(30).getVideoTracks()[0]);
+}
+
+let kayit = null;                   // {kaydedici, akis, ad, basla, yukleme, hata, bitisBasi, bittiydi}
+
+async function basla() {
+  $("dugme").disabled = true;
+  let akis;
+  try {
+    akis = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: 30, cursor: "never", width: { ideal: 2560 }, height: { ideal: 1440 } }, preferCurrentTab: true, selfBrowserSurface: "include", surfaceSwitching: "exclude",
+      audio: { suppressLocalAudioPlayback: true, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  } catch (e) {
+    sonuc = e.name === "NotAllowedError" ? "Kayıt izni verilmedi. Tekrar basıp bu sekmeyi seçin ve Paylaş deyin."
+                                         : "Kayıt başlamadı: " + e.message;
+    $("dugme").disabled = false;
+    return;
+  }
+  const goruntu = akis.getVideoTracks()[0];
+  try { await goruntu.cropTo(await CropTarget.fromElement($("sahne"))); }
+  catch (e) {
+    akis.getTracks().forEach((i) => i.stop());
+    sonuc = "Yanlış pencere seçildi. Tekrar basıp BU SEKMEYİ seçin.";
+    $("dugme").disabled = false;
+    return;
+  }
+  await bekle(1200);               // paylasim cubugu acilip sayfa yerlessin
+  const kareler = await sabitBoyutla(goruntu);
+  const tur = ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"]
+    .find((t) => MediaRecorder.isTypeSupported(t));
+  const an = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().replace(/[-:]/g, "").slice(0, 15).replace("T", "_");
+  const kaydedici = new MediaRecorder(new MediaStream([kareler, ...akis.getAudioTracks()]), { mimeType: tur, videoBitsPerSecond: 8e6, audioBitsPerSecond: 128e3 });
+  kayit = { kaydedici, akis, ad: "demo_" + an + (tur.includes("mp4") ? ".mp4" : ".webm"), basla: performance.now(),
+            yukleme: Promise.resolve(), hata: "", bitisBasi: null, bittiydi: true, sesli: akis.getAudioTracks().length > 0 };
+  const k = kayit;
+  kaydedici.ondataavailable = (o) => {
+    if (o.data.size) k.yukleme = k.yukleme.then(async () => {      // sirayla: parcalar karismasin
+      if (k.hata) return;
+      const y = await fetch("/demo/kayit?ad=" + k.ad, { method: "POST", body: o.data, headers: { "Content-Type": "application/octet-stream" } });
+      if (!y.ok) throw new Error("HTTP " + y.status);
+    }).catch((e) => { k.hata = String(e.message || e); });
+  };
+  kaydedici.onstop = async () => {
+    akis.getTracks().forEach((i) => i.stop());
+    await k.yukleme;
+    $("kopya").contentWindow.kopyaSesi(false);
+    sonuc = k.hata ? "Kayıt dosyaya yazılamadı: " + k.hata : "Kaydedildi: kayitlar\\demo\\" + k.ad + (k.sesli ? "" : " (SESSİZ: sekme sesi paylaşılmadı)");
+    kayit = null;
+    $("dugme").textContent = "● Yeniden kaydet";
+    $("dugme").disabled = false;
+  };
+  goruntu.onended = bitir;           // tarayicinin kendi "paylasimi durdur" dugmesi
+  $("kopya").contentWindow.kopyaSesi(true);
+  kaydedici.start(1000);
+  $("dugme").textContent = "■ Kaydı bitir";
+  $("dugme").disabled = false;
+}
+
+function bitir() {
+  if (!kayit || kayit.kaydedici.state === "inactive") return;
+  $("dugme").disabled = true;
+  kayit.kaydedici.stop();
+}
+$("dugme").onclick = () => (kayit ? bitir() : basla());
+
+// --- Durum satiri + ders bitince kendiliginden durdurma ---
+let sonuc = "";
+async function dongu() {
+  let bagli = false, g = null;
+  const d = $("kopya").contentWindow && $("kopya").contentWindow.sonDurum;
+  if (d) { g = d.gozluk; bagli = g.bagli; kamerayiOrtala(d.noktalar);
+    kutuDugmeleri.forEach((b) => b.setAttribute("aria-pressed", Number(b.dataset.tur) === d.kose)); }
+  if (kayit) {
+    const sn = Math.floor((performance.now() - kayit.basla) / 1000);
+    if (!g || !g.bitti) { kayit.bittiydi = false; kayit.bitisBasi = null; }        // onceki dersin sonu sayilmaz
+    else if (!kayit.bittiydi) {
+      kayit.bitisBasi = kayit.bitisBasi || performance.now();
+      if (performance.now() - kayit.bitisBasi > BITISTEN_SONRA_MS) bitir();
+    }
+    $("durum").textContent = "Kaydediliyor " + Math.floor(sn / 60) + ":" + String(sn % 60).padStart(2, "0") +
+      (kayit.hata ? " · DOSYAYA YAZILAMIYOR" : kayit.sesli ? "" : " · SES YOK (sekme sesi paylaşılmadı)") +
+      (bagli ? " · Ders bitince kendiliğinden durur." : " · Gözlük bağlı değil: Yoga Koçu'nu açın.");
+  } else $("durum").textContent = sonuc || (bagli ? "Gözlük bağlı. Kayda hazır." : "Gözlük bağlı değil. Kaydı şimdi başlatıp sonra Yoga Koçu'nu açabilirsiniz.");
+  setTimeout(dongu, 50);
+}
+kameraDongusu();
+dongu();
+fetch("/demo/ses?m=Merhaba").catch(() => {});      // Turkce ses hazir olsun: ilk mesaj gecikmesin
+</script>
+</body>
+</html>

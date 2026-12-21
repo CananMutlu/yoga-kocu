@@ -30,6 +30,8 @@ import time
 
 from flask import Flask, abort, jsonify, request, send_file
 
+from seslendir import seslendir
+
 PROJE_KLASORU = os.path.dirname(os.path.abspath(__file__))
 # Varsayilan ders videosu: onden cekilmis deneme videosu (repoda yok, yalniz Ceren'in bilgisayarinda);
 # yoksa repodaki egitim.mp4.
@@ -37,6 +39,9 @@ VIDEO_YOLU = next((y for y in (os.path.join(PROJE_KLASORU, "videolar", ad)
                                for ad in ("onden_deneme.mp4", "egitim.mp4")) if os.path.isfile(y)),
                   os.path.join(PROJE_KLASORU, "videolar", "egitim.mp4"))
 ISTEMCI_YOLU = os.path.join(PROJE_KLASORU, "istemci", "index.html")  # SCRUM-18
+DEMO_YOLU = os.path.join(PROJE_KLASORU, "istemci", "demo.html")      # kamera + gozluk kopyasi, video kaydi
+DEMO_KAYIT_KLASORU = os.path.join(PROJE_KLASORU, "kayitlar", "demo")  # git'e girmez
+DEMO_ADI = re.compile(r"demo_\d{8}_\d{6}\.(mp4|webm)")
 PANEL_YOLU = os.path.join(PROJE_KLASORU, "istemci", "panel.html")    # bilgisayardan kumanda (AG-01)
 UYGULAMA_YOLU = os.path.join(PROJE_KLASORU, "android", "YogaKocu.apk")   # android/derle.py uretir
 UYGULAMA_3B_YOLU = os.path.join(os.path.dirname(os.path.abspath(__file__)), "unity", "Derleme", "YogaKocu3B.apk")
@@ -117,10 +122,14 @@ _koc_komutlari = []            # kocu.py'nin isleyecekleri
 _video_surum = int(time.time())
 # Gozluk sayfasinin bildirdikleri: karsilama ekrani acik mi, video bitti mi, sayfa sesli okuyabiliyor mu
 # (tarayici ekrana hic dokunulmadan sese izin vermez), poz geri sayimi (sn).
-_BOS_ISTEMCI_BILGI = {"karsilama": None, "bitti": None, "ses": None, "kalan": None}
+# oto: kisi kameradan cikti, ders kendiliginden durdu.
+_BOS_ISTEMCI_BILGI = {"karsilama": None, "bitti": None, "ses": None, "oto": None, "kalan": None}
 _istemci_bilgi = dict(_BOS_ISTEMCI_BILGI)
 _ayar = {"otomatik": True,          # kisi kadraja girince video kendiliginden baslasin
-         "ses_bilgisayar": False}   # koc mesajlarini gozluk yerine bilgisayardaki panel okusun
+         "ses_bilgisayar": False,   # koc mesajlarini gozluk yerine bilgisayardaki panel okusun
+         "kose": 1}                 # gozlukte sag alttaki kutu: 1 iskelet, 2 kamera + egitmen iskeleti, 3 kamera + egitmen
+KOSE_TURLERI = (1, 2, 3)
+_kose_uret = None                   # kocu verir: tur -> JPEG bayt ya da None (kose_goruntusu.KoseGoruntusu.uret)
 _panel = {"adres": "", "kod": "", "video": "", "videolar": [], "hazirlik": None, "hata": "", "kayitlar": [],
           "fps": None}
 
@@ -224,6 +233,38 @@ def videoyu_baslat():
     """kocu: kisi kadraja yerlesti, karsilama ekrani kapansin ve video oynasin."""
     with _kilit:
         _istemciye_ekle(time.monotonic(), komut="oynat")
+
+
+_kamera = {"no": 0, "kare": None, "istek": None}      # demo sayfasi acikken kocun son kamera karesi
+_kamera_yeni = threading.Condition()
+
+
+def kamera_isteniyor():
+    """Demo sayfasi acik mi? Degilse kocu kareyi hic kopyalamaz."""
+    with _kamera_yeni:
+        acik = _kamera["istek"] is not None and time.monotonic() - _kamera["istek"] < 2.0
+        if not acik:
+            _kamera["kare"] = None
+        return acik
+
+
+def kamera_guncelle(kare):
+    with _kamera_yeni:
+        _kamera.update(no=_kamera["no"] + 1, kare=kare)
+        _kamera_yeni.notify_all()
+
+
+def kose_uretici_ayarla(uret):
+    global _kose_uret
+    _kose_uret = uret
+
+
+def kose_turu(yeni=None):
+    """Secili kutu turu; yeni verilirse once onu secer (kocunun penceresindeki 1/2/3 tuslari)."""
+    with _kilit:
+        if yeni in KOSE_TURLERI:
+            _ayar["kose"] = yeni
+        return _ayar["kose"]
 
 
 def koc_komutlarini_al():
@@ -407,7 +448,7 @@ def durum():
                 _esitleme_olc(t, _sayi(request.args.get("sarma")), istemci, simdi)
                 _oynatma.update(t=t, alinma_zamani=simdi, oynuyor=oynuyor, istemci=istemci)
                 _istemci_bilgi.update({ad: {"1": True, "0": False}.get(request.args.get(ad))
-                                       for ad in ("karsilama", "bitti", "ses")},
+                                       for ad in ("karsilama", "bitti", "ses", "oto")},
                                       kalan=_sayi(request.args.get("kalan")))
                 bas = _sayi(request.args.get("bas"))          # yalniz Unity uygulamasi gonderir (IG-15)
                 _bas.update(egim=bas if bas is not None and abs(bas) <= 90 else None, zaman=simdi)
@@ -418,7 +459,7 @@ def durum():
                 _onaylananlari_koca_ilet(son_no)
             ek = {"video_surum": _video_surum, "kumanda_no": _kumanda_no, "kumandalar": kumandalar,
                   "ses_bilgisayar": _ayar["ses_bilgisayar"], "ayna": _ayna,
-                  "kisi": _ders["kisi"], "ozet": _ders["ozet"]}
+                  "kisi": _ders["kisi"], "ozet": _ders["ozet"], "kose": _ayar["kose"]}
 
     with _kilit:
         yanit = copy.deepcopy(_durum)
@@ -429,6 +470,22 @@ def durum():
     if request.args.get("olc") == "1":   # gecikme olcumu (E1): yalniz istenince; rapor alanlari degismez
         yanit["olcum"] = {**olcum, "sunucu_zamani_ms": time.time() * 1000}
     return jsonify(yanit)
+
+
+@app.get("/kose")
+def kose():
+    """Sag alttaki kutunun kamera goruntulu hali (tek JPEG). Kisisel goruntu: yalniz panelden 2 ya da 3 secilmisken,
+    yalniz kocun takip ettigi gozluge ve bu bilgisayara verilir; saklanmaz."""
+    with _kilit:
+        tur = _ayar["kose"]
+        izinli = (request.remote_addr in ("127.0.0.1", "::1") or
+                  (_oynatma["istemci"] is not None and request.args.get("istemci") == _oynatma["istemci"]))
+    if not izinli:
+        abort(403, description="Goruntu yalniz bagli gozluge verilir")
+    jpeg = _kose_uret(tur) if tur > 1 and _kose_uret else None
+    if jpeg is None:
+        return "", 204
+    return app.response_class(jpeg, mimetype="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 def _yalniz_bu_bilgisayar():
@@ -463,11 +520,72 @@ def panel_durum():
     return jsonify(yanit)
 
 
+# --- Demo kaydi (yalniz bu bilgisayar) ---
+@app.get("/demo")
+def demo():
+    _yalniz_bu_bilgisayar()
+    return send_file(DEMO_YOLU, mimetype="text/html", max_age=0)
+
+
+@app.get("/izle")
+def izle():
+    """Gozluk sayfasinin kopyasi (index.html?izle=1) icin: gozlukte o an ne varsa. Gozlugun kontrolunu etkilemez."""
+    _yalniz_bu_bilgisayar()
+    with _kilit:
+        simdi = time.monotonic()
+        t = _oynatma["t"]
+        if t is not None and _oynatma["oynuyor"]:
+            t += min(simdi - _oynatma["alinma_zamani"], KOC_TAHMIN_SN)
+        return jsonify({**copy.deepcopy(_durum), "video_surum": _video_surum, "kose": _ayar["kose"], **_ders,
+                        "pozlar": [dict(p) for p in _pozlar],
+                        "gozluk": {"bagli": _bagli_mi(simdi), "t": t, "oynuyor": _oynatma["oynuyor"], **_istemci_bilgi}})
+
+
+@app.get("/kamera")
+def kamera():
+    """Kocun son kamera karesi; sayfada olan (son) karedeyse yenisini kisa sure bekler."""
+    _yalniz_bu_bilgisayar()
+    import cv2
+    son = request.args.get("son", type=int)
+    with _kamera_yeni:
+        _kamera["istek"] = time.monotonic()
+        _kamera_yeni.wait_for(lambda: _kamera["kare"] is not None and _kamera["no"] != son, timeout=0.5)
+        no, kare = _kamera["no"], _kamera["kare"]
+    if kare is None or no == son:
+        return "", 204
+    jpeg = cv2.imencode(".jpg", kare, [cv2.IMWRITE_JPEG_QUALITY, 88])[1].tobytes()
+    return app.response_class(jpeg, mimetype="image/jpeg", headers={"Cache-Control": "no-store", "X-No": str(no)})
+
+
+@app.get("/demo/ses")
+def demo_ses():
+    _yalniz_bu_bilgisayar()
+    metin = request.args.get("m", "").strip()[:200]
+    wav = seslendir(metin) if metin else None
+    if wav is None:
+        return "", 204
+    return app.response_class(wav, mimetype="audio/wav", headers={"Cache-Control": "max-age=3600"})
+
+
+@app.post("/demo/kayit")
+def demo_kayit():
+    """Videonun siradaki parcasi dosyanin sonuna eklenir: tarayici kapansa bile o ana kadarki kayit durur."""
+    _yalniz_bu_bilgisayar()
+    ad = request.args.get("ad", "")
+    # octet-stream: baska bir site izinsiz (on sorgusuz) gonderemez
+    if not DEMO_ADI.fullmatch(ad) or request.mimetype != "application/octet-stream":
+        abort(400)
+    os.makedirs(DEMO_KAYIT_KLASORU, exist_ok=True)
+    with open(os.path.join(DEMO_KAYIT_KLASORU, ad), "ab") as f:
+        f.write(request.get_data())
+    return jsonify(tamam=True)
+
+
 @app.post("/kumanda")
 def kumanda():
     """Ornek govdeler: {"komut":"oynat"}  {"komut":"git","t":12.5}  {"komut":"poz","sira":0}
     {"komut":"video","ad":"egitim.mp4"}  {"komut":"oturum","kod":"K01"}  {"komut":"kapat"}
-    {"komut":"ayar","ad":"otomatik","deger":false}
+    {"komut":"ayar","ad":"otomatik","deger":false}  {"komut":"ayar","ad":"kose","deger":2}
     "oturum" yeni kisiye gecer: kayitlar sifirlanir, gozlukte karsilama ekrani acilir."""
     _yalniz_bu_bilgisayar()
     veri = request.get_json(silent=True)   # yalniz application/json: baska bir site form ile komut gonderemez
@@ -505,7 +623,9 @@ def kumanda():
             if _bagli_mi(simdi):
                 _istemciye_ekle(simdi, komut="karsila")
         elif komut == "ayar":
-            if veri.get("ad") not in tuple(AYARLAR) or not isinstance(veri.get("deger"), bool):
+            ad, deger = veri.get("ad"), veri.get("deger")
+            if not (ad == "kose" and type(deger) is int and deger in KOSE_TURLERI or
+                    ad in tuple(AYARLAR) and isinstance(deger, bool)):
                 return jsonify(hata="ayar gecersiz"), 400
             _ayar[veri["ad"]] = veri["deger"]
             return jsonify(tamam=True)
